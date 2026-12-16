@@ -83,3 +83,8 @@ revoke execute on function bot_link(text, bigint), bot_as(uuid), bot_delete_entr
   bot_save_entry(uuid, uuid, text, text, text, bigint, uuid, text, text, date, jsonb, uuid) from public, anon, authenticated;
 grant execute on function bot_link(text, bigint), bot_as(uuid), bot_delete_entry(uuid, uuid),
   bot_save_entry(uuid, uuid, text, text, text, bigint, uuid, text, text, date, jsonb, uuid) to service_role;
+
+-- New Supabase projects do not auto-grant API roles on new tables. The bot (service role) needs these.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on telegram_links, telegram_codes, telegram_pending to service_role;
+grant select on members, entries, splits, trips, profiles to service_role;

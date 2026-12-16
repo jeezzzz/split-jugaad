@@ -3,7 +3,7 @@
 // Reads come from Supabase (and a saved copy on the phone). Every change goes into a
 // queue on the phone first and is sent when there is network, so nothing is lost in the mountains.
 
-const APP_VERSION = '2.4';
+const APP_VERSION = '2.5';
 const PROJECT_REF = new URL(CONFIG.SUPABASE_URL).hostname.split('.')[0];
 const AUTH_KEY = `sb-${PROJECT_REF}-auth-token`;
 
@@ -706,6 +706,8 @@ function peopleTab(net) {
     <p class="m" style="text-align:center">Send the link. They open it, create an account and pick their name.</p>
     <button class="p" id="invite">Share invite link</button>
     <div class="m" style="margin-top:8px;word-break:break-all;text-align:center">${esc(link)}</div></div>
+  ${(() => { const mm = memberById(meId()); return mm ? `<div class="card"><h3>My UPI ID</h3><div class="m" style="margin-bottom:8px">${mm.upi ? 'Friends who owe you will see a one-tap Pay button.' : 'Add it so friends can pay you in one tap.'}</div>
+    <div class="row" style="gap:8px"><input id="myupi" value="${esc(mm.upi || '')}" placeholder="name@okhdfcbank" autocapitalize="none" autocomplete="off" maxlength="80" style="flex:1;margin:0"><button class="s" id="myupisave">Save</button></div></div>` : ''; })()}
   <div class="card"><h3>People (${people().length})</h3>
     ${people().map((m) => { const v = net[m.id] || 0; return `<div class="mrow" data-mem="${m.id}" style="cursor:pointer">${avatar(m, 40)}
       <div class="nm"><div class="ell"><b>${esc(m.name)}</b>${m.user_id === S.user.id ? ' (you)' : ''}${m.user_id && m.user_id === S.trip.created_by ? '<span class="tag">creator</span>' : ''}</div>
@@ -801,7 +803,7 @@ function bindTab(ents, net) {
     });
     $$('[data-copy]').forEach((b) => { b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('UPI ID copied'), () => {}); });
     $('#shareplan').onclick = () => shareText(planText(net));
-    if ($('#upinudge')) $('#upinudge').onclick = () => memberSheet(me);
+    if ($('#upinudge')) $('#upinudge').onclick = () => memberSheet(meId());
     if ($('#kstart')) $('#kstart').onclick = (ev) => busy(ev.currentTarget, '…', async () => { await call('create_kitty', { p_trip: S.trip.id }); await refreshTrip(); toast('Kitty started'); });
     if ($('#kadd')) $('#kadd').onclick = () => { const k = kittyOf(); entryForm({ kind: 'settlement', title: 'Added to kitty', paid_by: me, method: 'cash', splits: [{ member_id: k.id, share: 0 }] }, { prefill: true }); setTimeout(() => { const a = $('#f-amt'); if (a) a.focus(); }, 300); };
     if ($('#kspend')) $('#kspend').onclick = () => { const k = kittyOf(); entryForm({ kind: 'expense', title: '', paid_by: k.id, method: 'cash', splits: people().map((m) => ({ member_id: m.id, share: 0 })) }, { prefill: true }); };
@@ -815,6 +817,11 @@ function bindTab(ents, net) {
       shareText(`Join our trip "${S.trip.name}" on Split Jugaad to track expenses:\n${link}\n(Trip code: ${S.trip.code})`);
     };
     $$('[data-mem]').forEach((el) => { el.onclick = () => memberSheet(el.dataset.mem); });
+    if ($('#myupisave')) $('#myupisave').onclick = (ev) => busy(ev.currentTarget, '…', async () => {
+      const mm = memberById(meId());
+      await call('update_member', { p_member: mm.id, p_name: mm.name, p_upi: $('#myupi').value });
+      await refreshTrip(); toast('UPI ID saved');
+    });
     $('#newm').onkeydown = (ev) => { if (ev.key === 'Enter') $('#addm').click(); };
     $('#addm').onclick = (ev) => busy(ev.currentTarget, '…', async () => {
       const n = $('#newm').value.trim();

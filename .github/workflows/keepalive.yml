@@ -8,5 +8,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -fsS "https://zuijwatxptofuhjrcovy.supabase.co/rest/v1/trips?select=id&limit=1" \
-            -H "apikey: sb_publishable_OoMSDV6dFBvWs-8Nbv-Xzw_ScDwsbOh" -H "Authorization: Bearer sb_publishable_OoMSDV6dFBvWs-8Nbv-Xzw_ScDwsbOh" -o /dev/null -w "supabase ping: %{http_code}\n"
+          curl -fsS -X POST "https://zuijwatxptofuhjrcovy.supabase.co/rest/v1/rpc/trip_preview" \
+            -H "apikey: sb_publishable_OoMSDV6dFBvWs-8Nbv-Xzw_ScDwsbOh" -H "Content-Type: application/json" \
+            -d '{"p_code":"66AFB1"}' -o /dev/null -w "supabase ping: %{http_code}\n"

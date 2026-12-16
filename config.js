@@ -1,0 +1,5 @@
+// Supabase project: split-jugaad. The publishable key is safe in browser code (RLS protects the data).
+window.CONFIG = {
+  SUPABASE_URL: "https://zuijwatxptofuhjrcovy.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_OoMSDV6dFBvWs-8Nbv-Xzw_ScDwsbOh",
+};

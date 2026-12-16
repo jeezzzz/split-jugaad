@@ -58,7 +58,7 @@ It always fills the form first. Nothing is saved until you tap **Save**.
 | Option | Free? | Works? | Verdict |
 |---|---|---|---|
 | **Quick-add box in the app** (built) | ✅ | ✅ Works offline, no setup | **Use this.** It's the "type a message" experience, inside the app everyone already has. |
-| **Telegram bot** | ✅ Telegram bots are free. Can be hosted on a Supabase Edge Function (free tier: 500k calls a month). | ✅ Possible | Good next step. Needs about 1 hour: create the bot with @BotFather, deploy one Edge Function that reuses the same parser, and link each Telegram user to their member. Without an LLM it understands the same phrases as quick-add. Bots need internet, so they're no better offline. |
+| **Telegram bot** | ✅ Built (needs your bot token, see below). Free on a Supabase Edge Function. | ✅ | Type "Hamza ne 600 ka cab kiya" in the chat, it shows what it understood, you tap Save. Needs internet, like the app. |
 | **WhatsApp bot** | ❌ Not really. The WhatsApp Business API needs Meta business verification and per-conversation charges. Unofficial bots risk number bans. | ⚠️ | Skip. |
 | **Claude chat** | Claude can't watch a group chat. Connecting Claude to the database needs a laptop setup. | ❌ for this trip | Skip. |
 
@@ -136,3 +136,23 @@ Phones show "App updated. Tap here to reload."
 - **UPI button:** opens your UPI app with the amount filled in. Some apps (especially on iPhone) block links from websites. Then use **Copy UPI ID** and pay manually, then **Mark as paid**.
 - **Hosting:** GitHub Pages on a personal account (public repo; there are no secrets in it, and the Supabase key in `config.js` is the browser-safe "publishable" key).
 - **Logging out with unsynced entries** loses them (the app warns you).
+
+
+---
+
+## Hinglish and the Telegram bot
+
+**Hinglish quick-add** works in the app (Add → Quick add) and in the bot. It's rule-based, free and offline. Examples:
+`Satkar ne 1200 ka dinner kiya` · `maine Hamza ko 300 diye` · `Hamza ne mujhe 700 diye cash` · `petrol 600 Satkar ne, Aditya ko chhod ke` · `dedh hazaar hotel Pratyush ne diye` · `Hamza ne 2.5k ka cab kiya mere aur Aditya ke liye` · `Aditya ne Satkar se 400 liye`.
+It understands number words (*dedh, dhai, saade teen sau, paanch hazaar, 1 lakh*), *ne / ko / se / ke liye / ke bina / chhod ke / sab / wapas / udhaar*. It is Latin-script only (no Devanagari). Tests: `node hinglish.test.js`.
+
+**Telegram bot setup (one time, about 10 minutes):**
+1. Telegram → @BotFather → `/newbot` → pick a name → copy the **token**.
+2. Supabase SQL editor: run `supabase/v4_telegram.sql` (already run on the live project).
+3. `node tools/build-bot.js` makes `supabase/functions/telegram-bot/index.ts`. Supabase → Edge Functions → Deploy a new function → name it `telegram-bot` → paste that file → Deploy. In the function's settings turn **off** "Verify JWT".
+4. Edge Functions → Secrets: add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` (any long random string).
+5. Point Telegram at the function (once): `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://zuijwatxptofuhjrcovy.supabase.co/functions/v1/telegram-bot&secret_token=<WEBHOOK_SECRET>`
+6. Put the bot's username in `config.js` (`TELEGRAM_BOT`), bump `VERSION` in `sw.js`, push.
+7. Each person: app → People → **Connect Telegram** → tap the button (or send the 6-digit code to the bot).
+
+Bot commands: type an expense, `/balance`, `/list`, `/undo`, `/help`. In a group chat start with `/add`. The bot always asks before saving, and every bot entry can be undone.

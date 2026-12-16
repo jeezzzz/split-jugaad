@@ -3,7 +3,7 @@
 // Reads come from Supabase (and a saved copy on the phone). Every change goes into a
 // queue on the phone first and is sent when there is network, so nothing is lost in the mountains.
 
-const APP_VERSION = '2.1';
+const APP_VERSION = '2.2';
 const PROJECT_REF = new URL(CONFIG.SUPABASE_URL).hostname.split('.')[0];
 const AUTH_KEY = `sb-${PROJECT_REF}-auth-token`;
 
@@ -712,6 +712,8 @@ function peopleTab(net) {
   <div class="card"><h3>My account</h3><p class="m">${esc(S.user.email)}</p>
     <button class="s" id="chpw" style="width:100%;margin-bottom:8px">Change my password</button>
     <button class="s" id="lo2" style="width:100%">Log out</button></div>
+  ${(window.CONFIG && CONFIG.TELEGRAM_BOT) ? `<div class="card"><h3>Telegram bot</h3><p class="m">Add expenses by chatting with the bot, in English or Hinglish. No need to open the app.</p>
+    <div class="btns" style="margin:0"><button class="s" id="tgc">Connect Telegram</button><button class="s" id="tgd">Disconnect</button></div></div>` : ''}
   ${(matchMedia('(display-mode: standalone)').matches || navigator.standalone) ? '' : installCard()}
   <p class="m" style="text-align:center">v${APP_VERSION}${S.syncedAt ? ' · synced ' + fmtTime(S.syncedAt) : ''}</p>`;
 }
@@ -818,6 +820,18 @@ function bindTab(ents, net) {
       toast(error ? errMsg(error) : 'Password changed', !!error);
     };
     $('#lo2').onclick = logout;
+    if ($('#tgc')) {
+      $('#tgc').onclick = async () => {
+        const { data, error } = await sb.rpc('make_telegram_code');
+        if (error) return toast(errMsg(error), true);
+        const bot = String(CONFIG.TELEGRAM_BOT).replace(/^@/, '');
+        openSheet(`<h3>Connect Telegram</h3><p>1. Tap the button below (or open <b>@${esc(bot)}</b> in Telegram).<br>2. If it asks, press <b>Start</b>.<br>3. Or just send this code to the bot:</p>
+          <div style="font-size:34px;font-weight:800;letter-spacing:6px;text-align:center;margin:14px 0">${esc(data)}</div>
+          <a class="p" style="display:block;text-align:center;text-decoration:none;padding:12px;border-radius:12px" href="https://t.me/${esc(bot)}?start=${esc(data)}" target="_blank" rel="noopener">Open Telegram</a>
+          <p class="m" style="margin-top:10px">The code works for 10 minutes. The bot needs internet, like the app.</p>`);
+      };
+      $('#tgd').onclick = async () => { const { error } = await sb.rpc('unlink_telegram'); toast(error ? errMsg(error) : 'Telegram disconnected', !!error); };
+    }
     bindInstall();
   }
 }
@@ -919,7 +933,7 @@ function entryForm(e, opts = {}) {
     sheetEl.innerHTML = `<h3>${editing ? 'Edit' : 'Add'} ${KIND_LABEL[f.kind].toLowerCase()}</h3>
       ${editing ? '' : `<div class="qa"><label>✨ Quick add: type it like a message</label>
         <div class="row"><input id="f-qa" value="${esc(f.qa)}" autocomplete="off" placeholder="Satkar paid 1200 dinner for all" style="margin:0"><button class="s" id="f-qago">Fill</button></div>
-        <div class="m" style="margin-top:6px">e.g. “Hamza paid 600 cab for me and Aditya”, “800 petrol by Pratyush except Hamza”, “Aditya gave Satkar 500 cash”</div></div>`}
+        <div class="m" style="margin-top:6px">e.g. “Hamza paid 600 cab for me and Aditya”, “800 petrol by Pratyush except Hamza”, “Aditya gave Satkar 500 cash”. Hinglish works too: “Hamza ne 600 ka cab kiya, Aditya ko chhod ke”, “maine Satkar ko 500 diye”.</div></div>`}
       <div class="seg">${['expense', 'refund', 'settlement'].map((k) => `<button data-kind="${k}" class="${f.kind === k ? 'on' : ''}">${KIND_LABEL[k]}</button>`).join('')}</div>
       <p class="m" style="margin:-4px 0 10px">${f.kind === 'expense' ? 'Someone paid for something.'
         : f.kind === 'refund' ? 'Money came back (cancelled ticket, deposit returned). It lowers the cost for the people it belongs to.'

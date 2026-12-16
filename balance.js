@@ -106,16 +106,138 @@
   //   "refund 400 train for me, satkar"        -> refund received by me
   // members: [{id, name}], me: my member id.
   const CAT_WORDS = {
-    food: 'dinner lunch breakfast food maggi chai tea snack snacks dhaba meal momos thali paratha coffee breakfast restaurant cafe biryani',
-    travel: 'cab taxi bus train flight ticket tickets bike bikes rental toll parking auto metro volvo jeep tempo',
-    stay: 'hotel homestay room rooms stay hostel camp camping tent airbnb',
+    food: 'dinner lunch breakfast food maggi chai tea snack snacks dhaba meal momos thali paratha coffee breakfast restaurant cafe biryani khana khaana nashta naashta nasta roti sabzi maggi',
+    travel: 'cab taxi bus train flight ticket tickets bike bikes rental toll parking auto metro volvo jeep tempo gaadi gadi kiraya bhada safar',
+    stay: 'hotel homestay room rooms stay hostel camp camping tent airbnb kamra kamre',
     fuel: 'fuel petrol diesel',
     activity: 'entry permit rafting trek trekking guide paragliding activity museum monastery',
-    drinks: 'beer drinks drink alcohol whisky rum vodka bar booze',
+    drinks: 'beer drinks drink alcohol whisky rum vodka bar booze daru sharab',
     shopping: 'shop shopping souvenir souvenirs market gift gifts',
   };
   const STOP = new Set('i me my we us paid pay gave give sent send spent for by to the a an on of and with split between among all everyone everybody each except but not rs inr rupees cash upi card gpay phonepe paytm refund refunded cancelled canceled got back returned someone equally total in at from'.split(' '));
+  // ---------- Hinglish ----------
+  // Rewrites a Hinglish sentence ("Satkar ne Hamza ko 500 diye", "dedh hazaar petrol, Aditya ko chhod ke")
+  // into the English form parseQuick already understands. Returns null when the text has no Hinglish
+  // markers, so plain English is never touched. Rule-based on purpose: free, offline, predictable.
+  const H_MARK = new Set('ne ko se ke ki ka liye lie vaaste waste diye diya dia dediye dediya kiya kiye kharcha kharch kharche sab sabhi sabke sabko sabka sabme chhod chhodke chhodkar chod chodke chodkar bina maine mene humne mujhe mujhko mujhse mereko wapas vapas udhaar udhar udhari hazaar hazar hajar sau dedh dhai dhaai saade rupaye rupay rupaiye rupiye rupya bheje bheja baant barabar mile mila aaye aaya bhare bhara chukaye chukaya lage laga lagaye aur khareeda kharida lautaye lautaya dena dene dunga dungi'.split(' '));
+  const H_NUM = { ek:1, do:2, teen:3, char:4, chaar:4, paanch:5, panch:5, chhe:6, chhah:6, che:6, saat:7, sat:7, aath:8, ath:8, nau:9, das:10, gyarah:11, barah:12, terah:13, chaudah:14, pandrah:15, solah:16, satrah:17, atharah:18, unnis:19, bees:20, ikkis:21, bais:22, teis:23, chaubis:24, pachis:25, chhabbis:26, sattais:27, atthais:28, untis:29, tees:30, chalis:40, pachas:50, sattar:70, assi:80, nabbe:90 };
+  const H_MULT = { sau: 100, hundred: 100, hazaar: 1000, hazar: 1000, hajar: 1000, hajaar: 1000, thousand: 1000, lakh: 100000, lac: 100000 };
+  const H_RUPEE = new Set('rupaye rupay rupaiye rupiye rupya rupees rupee rs inr'.split(' '));
+  const H_GIVE = new Set('diye diya dia di de dediye dediya bheje bheja bhej bhejdiya chukaye chukaya chuka lautaye lautaya lauta dena dene dunga dungi denge gave sent transferred settled returned'.split(' '));
+  const H_SPEND = new Set('kharcha kharch kharche kharchaa bhare bhara bhari khareeda kharida kharide lagaye lagaya laga lage lagi paid pay pays spent kharchakiya'.split(' '));
+  const H_TOOK = new Set('liye liya lia le leliye lelia'.split(' '));
+  const H_GOT = new Set('mile mila mili aaye aaya aayi mil'.split(' '));
+  const H_ALL = new Set('sab sabhi sabka sabke sabko sabme sabmein barabar equally equal everyone everybody all'.split(' '));
+  const H_LIYE = new Set('liye lie vaaste waste vaste naam'.split(' '));
+  const H_BINA = new Set('bina alawa ilawa siwa sivay bagair'.split(' '));
+  const H_AND = new Set('aur and & ya tatha'.split(' '));
+  const H_DROP = new Set('ne ko se ke ki ka kar karke kiya kiye kya hai hain tha thi the ho hua hui hue to toh bhi hi mein pe par ye yeh wo woh ek kuch bas sirf total kul rupaye rupay rupaiye rupiye rupya rupees rupee rs inr ka wapas vapas udhaar udhar udhari loan back hum log paise paisa chhod chhodke chhodkar chod chodke chodkar nahi nai mat do diya dia'.split(' '));
+  const H_MY = { maine: 'ne', mene: 'ne', humne: 'ne', mujhe: 'ko', mujhko: 'ko', mereko: 'ko', mujhse: 'se' };
+  function hinglish(raw, members, me) {
+    let toks = String(raw || '').toLowerCase().replace(/(\d),(?=\d)/g, '$1').replace(/[₹]/g, ' ').replace(/[,;!?()"“”]/g, ' ').split(/\s+/).map((w) => w.replace(/\.$/, '')).filter(Boolean);
+    if (!toks.some((w) => H_MARK.has(w))) return null;
+    // 1. "2.5k" and number words -> digits ("dedh hazaar" -> 1500, "paanch sau pachas" -> 550).
+    toks = toks.map((w) => { const k = /^(\d+(?:\.\d+)?)k$/.exec(w); return k ? String(Math.round(parseFloat(k[1]) * 1000)) : w; });
+    const isDig = (w) => /^\d+(\.\d+)?$/.test(w), isVal = (w) => isDig(w) || H_NUM[w] != null || w === 'dedh' || w === 'dhai' || w === 'dhaai' || w === 'saade';
+    const nout = [];
+    for (let i = 0; i < toks.length;) {
+      if (!(isVal(toks[i]) || H_MULT[toks[i]])) { nout.push(toks[i++]); continue; }
+      let j = i; while (j < toks.length && (isVal(toks[j]) || H_MULT[toks[j]]) && !(j > i && isDig(toks[j]) && isDig(toks[j - 1]))) j++;
+      const run = toks.slice(i, j), hasMult = run.some((w) => H_MULT[w]), hasDig = run.some(isDig), rupee = H_RUPEE.has(toks[j]);
+      if (run.length > 1 && (hasMult || hasDig) || run.length === 1 && isDig(run[0]) || rupee || run.some((w) => w === 'dedh' || w === 'dhai' || w === 'dhaai') && hasMult) {
+        let total = 0, cur = 0, half = false;
+        for (const w of run) {
+          if (isDig(w)) cur += parseFloat(w);
+          else if (H_NUM[w] != null) { cur += H_NUM[w] + (half ? 0.5 : 0); half = false; }
+          else if (w === 'dedh') cur += 1.5; else if (w === 'dhai' || w === 'dhaai') cur += 2.5; else if (w === 'saade') half = true;
+          else { total += (cur || 1) * H_MULT[w]; cur = 0; }
+        }
+        nout.push(String(Math.round((total + cur) * 100) / 100));
+      } else run.forEach((w) => nout.push(w));
+      i = j;
+    }
+    toks = nout;
+    // 2. Names ("Hamza aur Aditya ko") -> groups with the particle that follows them.
+    const alias = {};
+    members.forEach((m) => { const n = m.name.toLowerCase().trim(); alias[n.replace(/\s+/g, '')] = m.id; const f = n.split(/\s+/)[0]; if (!(f in alias)) alias[f] = m.id; });
+    const nm = (id) => (members.find((m) => m.id === id) || { name: '' }).name;
+    const refOf = (w) => alias[w] || (/^(i|me|my|myself|main|mai|mere)$/.test(w) ? me : null);
+    const S = { ne: null, from: null, dat: null, fr: [], ex: [], all: false, give: false, spend: false, took: false, got: false, loan: false, refund: false, method: null, amount: null, words: [] };
+    const add = (arr, ids) => ids.forEach((x) => { if (!arr.includes(x)) arr.push(x); });
+    for (let i = 0; i < toks.length;) {
+      const w = toks[i];
+      if (isDig(w)) {
+        if (/^(log|logon|people|persons|bande|jane|din|days|day|raat|nights|night)$/.test(toks[i + 1] || '')) { i += 2; continue; }
+        if (S.amount == null) S.amount = w; i++; continue;
+      }
+      const meTok = H_MY[w] ? me : refOf(w);
+      if (meTok != null) {
+        const ids = [meTok];
+        let j = i + 1;
+        while (j + 1 < toks.length && H_AND.has(toks[j]) && refOf(toks[j + 1]) != null) { ids.push(refOf(toks[j + 1])); j += 2; }
+        let part = H_MY[w] || null;
+        const t0 = toks[j], t1 = toks[j + 1], prev = toks[i - 1];
+        if (!part) {
+          if (t0 === 'ne') { part = 'ne'; j++; }
+          else if (t0 === 'se') { part = 'se'; j++; }
+          else if (t0 === 'ko') { if (/^(chhod|chod|nahi|nai|mat|nikal|nikaal|hata)/.test(t1 || '')) { part = 'ex'; j += 2; } else { part = 'ko'; j++; } }
+          else if (t0 === 'ke' && H_LIYE.has(t1)) { part = 'for'; j += 2; }
+          else if (t0 === 'ke' && /^(saath|sath|sang)$/.test(t1 || '')) { part = 'for'; j += 2; }
+          else if (t0 === 'ke' && H_BINA.has(t1)) { part = 'ex'; j += 2; }
+          else if (H_BINA.has(t0)) { part = 'ex'; j++; }
+          else if (H_LIYE.has(t0)) { part = 'for'; j++; }
+          else if (/^(ka|ki|ke)$/.test(t0 || '')) j++;
+          else if (/^(for|among|between|split|with)$/.test(prev || '')) part = 'for';
+          else if (/^(except|without|minus)$/.test(prev || '')) part = 'ex';
+          else if (/^(by)$/.test(prev || '')) part = 'ne';
+        } else if (toks[j] === 'ne' && part === 'ne') { /* "main ne" */ }
+        if (w === 'main' || w === 'mai') { if (toks[i + 1] === 'ne') { part = 'ne'; j = i + 2; } }
+        if (part === 'ne') S.ne = S.ne || ids[0];
+        else if (part === 'se') S.from = S.from || ids[0];
+        else if (part === 'ko') S.dat = S.dat || ids;
+        else if (part === 'for') add(S.fr, ids);
+        else if (part === 'ex') add(S.ex, ids);
+        else if (w !== 'main' && w !== 'mai' && w !== 'mere') add(S.fr, ids);
+        i = j; continue;
+      }
+      if (H_ALL.has(w)) { S.all = true; i++; if (/^(ke|ka|ko|me|mein)$/.test(toks[i] || '')) i++; if (H_LIYE.has(toks[i] || '')) i++; continue; }
+      if (H_GIVE.has(w)) { S.give = true; i++; continue; }
+      if (H_SPEND.has(w)) { S.spend = true; i++; continue; }
+      if (H_TOOK.has(w)) { S.took = true; i++; continue; }
+      if (H_GOT.has(w)) { S.got = true; i++; continue; }
+      if (/^(udhaar|udhar|udhari|loan)$/.test(w)) { S.loan = true; i++; continue; }
+      if (/^(refund|refunded|cancel|cancelled|canceled)$/.test(w)) { S.refund = true; i++; continue; }
+      if (/^(cash|naqad|nakad)$/.test(w)) { S.method = 'cash'; i++; continue; }
+      if (w === 'card') { S.method = 'card'; i++; continue; }
+      if (/^(upi|gpay|phonepe|paytm|online)$/.test(w)) { S.method = 'upi'; i++; continue; }
+      if (w === 'wapas' || w === 'vapas') { S.wapas = true; i++; continue; }
+      if (H_DROP.has(w) || H_AND.has(w) || H_LIYE.has(w) || H_BINA.has(w) || /^(for|by|to|the|a|an|of|and|with|paid)$/.test(w)) { i++; continue; }
+      S.words.push(w); i++;
+    }
+    // 3. Decide what the sentence means, then write it in English.
+    let kind = 'expense', payer = S.ne || me, to = null;
+    if (S.took && S.from) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
+    else if (S.got && S.from && !S.refund) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
+    else if ((S.give || S.loan) && S.dat) { kind = 'settlement'; payer = S.ne || me; to = S.dat[0]; }
+    else if (S.refund || S.got && !S.from) kind = 'refund';
+    if (S.wapas && !S.got && S.dat && kind === 'expense') { kind = 'settlement'; payer = S.ne || me; to = S.dat[0]; }
+    if (kind === 'settlement' && payer === to) kind = 'expense';
+    const subj = (id) => (id === me ? 'i' : nm(id)), obj = (id) => (id === me ? 'me' : nm(id));
+    const amt = S.amount == null ? '' : S.amount, meth = S.method ? ' ' + S.method : '';
+    if (kind === 'settlement') return `${subj(payer)} gave ${obj(to)} ${amt}${meth}`;
+    const who = (ids) => ids.map(obj).join(' ');
+    const fr = (S.dat && !S.give ? S.fr.concat(S.dat) : S.fr);
+    let tail = '';
+    if (!S.all) {
+      if (S.ex.length) tail = ' except ' + who(S.ex);
+      else if (fr.length) tail = ' for ' + who(fr);
+    }
+    const head = payer !== me ? nm(payer) + ' paid' : 'paid';
+    return `${head}${kind === 'refund' ? ' refund' : ''} ${amt} ${S.words.join(' ')}${meth}${tail}`.replace(/\s+/g, ' ');
+  }
+
   function parseQuick(text, members, me) {
+    { const h = hinglish(text, members, me); if (h) text = h; }
     const raw = String(text || '').trim();
     const t = ' ' + raw.replace(/(\d),(?=\d)/g, '$1').toLowerCase().replace(/[₹,]/g, ' ').replace(/\s+/g, ' ') + ' ';
     const out = { kind: 'expense', amount: NaN, title: '', category: 'other', paid_by: me, to: null, among: null, method: null, notes: [] };

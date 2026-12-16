@@ -461,6 +461,8 @@ async function handle(upd: any) {
   if (!msg || !msg.text || !msg.from || msg.from.is_bot) return;
   const chat = msg.chat.id, from = msg.from.id, group = msg.chat.type !== 'private';
   let text: string = msg.text.trim().replace(/^(\/\w+)@\w+/, '$1');
+  const mentioned = /@split_jugaad_bot/i.test(text) || msg.reply_to_message?.from?.is_bot === true;
+  text = text.replace(/@split_jugaad_bot/ig, ' ').replace(/\s+/g, ' ').trim();
 
   const m = /^\/(?:start|link)(?:\s+(\d{6}))?\s*$/i.exec(text) || (/^\d{6}$/.test(text) ? [text, text] : null);
   if (m) {
@@ -503,7 +505,7 @@ async function handle(upd: any) {
     await rpc('bot_delete_entry', { p_user: c.user, p_id: es[0].id });
     return say(chat, `Deleted: ${es[0].title} ${inr(es[0].amount)}. You can restore it from the app (Deleted).`);
   }
-  if (group) { if (!/^\/add\b/i.test(text)) return; text = text.replace(/^\/add\b\s*/i, ''); }
+  if (group) { if (!mentioned && !/^\/add\b/i.test(text)) return; text = text.replace(/^\/add\b\s*/i, ''); }
   else text = text.replace(/^\/add\b\s*/i, '');
   if (!text) return say(chat, 'Write the expense after /add, e.g. /add Satkar paid 1200 dinner');
   if (text.startsWith('/')) return say(chat, HELP);

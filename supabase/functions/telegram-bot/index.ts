@@ -164,7 +164,7 @@
     members.forEach((m) => { const n = m.name.toLowerCase().trim(); alias[n.replace(/\s+/g, '')] = m.id; const f = n.split(/\s+/)[0]; if (!(f in alias)) alias[f] = m.id; });
     const nm = (id) => (members.find((m) => m.id === id) || { name: '' }).name;
     const refOf = (w) => alias[w] || (/^(i|me|my|myself|main|mai|mere)$/.test(w) ? me : null);
-    const S = { ne: null, from: null, dat: null, fr: [], ex: [], all: false, give: false, spend: false, took: false, got: false, loan: false, refund: false, method: null, amount: null, words: [] };
+    const S = { nes: [], ne: null, from: null, dat: null, fr: [], ex: [], all: false, give: false, spend: false, took: false, got: false, loan: false, refund: false, method: null, amount: null, words: [] };
     const add = (arr, ids) => ids.forEach((x) => { if (!arr.includes(x)) arr.push(x); });
     for (let i = 0; i < toks.length;) {
       const w = toks[i];
@@ -194,7 +194,7 @@
           else if (/^(by)$/.test(prev || '')) part = 'ne';
         } else if (toks[j] === 'ne' && part === 'ne') { /* "main ne" */ }
         if (w === 'main' || w === 'mai') { if (toks[i + 1] === 'ne') { part = 'ne'; j = i + 2; } }
-        if (part === 'ne') S.ne = S.ne || ids[0];
+        if (part === 'ne') { S.ne = S.ne || ids[0]; ids.forEach((x) => { if (!S.nes.includes(x)) S.nes.push(x); }); }
         else if (part === 'se') S.from = S.from || ids[0];
         else if (part === 'ko') S.dat = S.dat || ids;
         else if (part === 'for') add(S.fr, ids);
@@ -218,7 +218,8 @@
     }
     // 3. Decide what the sentence means, then write it in English.
     let kind = 'expense', payer = S.ne || me, to = null;
-    if (S.took && S.from) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
+    if (S.nes.length > 1 && (S.give || S.loan) && S.dat) { kind = 'settlement'; payer = S.nes[0]; to = S.dat[0]; }
+    else if (S.took && S.from) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
     else if (S.got && S.from && !S.refund) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
     else if ((S.give || S.loan) && S.dat) { kind = 'settlement'; payer = S.ne || me; to = S.dat[0]; }
     else if (S.refund || S.got && !S.from) kind = 'refund';
@@ -226,7 +227,7 @@
     if (kind === 'settlement' && payer === to) kind = 'expense';
     const subj = (id) => (id === me ? 'i' : nm(id)), obj = (id) => (id === me ? 'me' : nm(id));
     const amt = S.amount == null ? '' : S.amount, meth = S.method ? ' ' + S.method : '';
-    if (kind === 'settlement') return `${subj(payer)} gave ${obj(to)} ${amt}${meth}`;
+    if (kind === 'settlement') return `${(S.nes.length > 1 ? S.nes : [payer]).map(subj).join(' and ')} gave ${obj(to)} ${amt}${meth}`;
     const who = (ids) => ids.map(obj).join(' ');
     const fr = (S.dat && !S.give ? S.fr.concat(S.dat) : S.fr);
     let tail = '';
@@ -262,8 +263,14 @@
     if (/refund|cancel|got back|money back/.test(t)) out.kind = 'refund';
     // Payer: the name just before the verb, or "by <name>".
     const by = t.match(/ by ([a-z.]+)/);
+    // "A and B paid me 100 each": several payers -> first one here, the rest in out.also.
+    const beforeIds = vAt >= 0 ? [...new Set(found.filter((f) => f.at < vAt).map((f) => f.id))] : [];
+    const afterIds = vAt >= 0 ? found.filter((f) => f.at > vAt).map((f) => f.id) : [];
+    let multi = null;
+    if (beforeIds.length > 1 && afterIds.length && !/ (split|between|among|for|except) /.test(t)) { const pay = beforeIds.filter((id) => !afterIds.includes(id)); if (pay.length) multi = pay; }
     const before = vAt >= 0 ? found.filter((f) => f.at < vAt).pop() : null;
-    if (before) out.paid_by = before.id;
+    if (multi) { out.paid_by = multi[0]; out.also = multi.slice(1); }
+    else if (before) out.paid_by = before.id;
     else if (by) { const f = found.find((q) => q.at === by.index + 4); if (f) out.paid_by = f.id; }
     // Payment: "<A> paid/gave/sent (to) <B> ..." with no split words.
     const afterVerb = vAt >= 0 ? found.find((f) => f.at > vAt && f.id !== out.paid_by) : null;
@@ -391,19 +398,21 @@ async function handle(upd: any) {
   const p = B.parseQuick(text, c.members, c.me.id);
   if (!(p.amount > 0)) return say(chat, 'I could not find an amount 🤔\nTry: Satkar paid 1200 dinner  /  Hamza ne 600 ka cab kiya');
   const nm = (id: string) => (id === c.me.id ? 'You' : c.members.find((x: any) => x.id === id)?.name || '?');
-  let title = p.title, splits: any[], line: string;
+  let title = p.title, splits: any[], line: string, payers: string[] = [p.paid_by];
   if (p.kind === 'settlement') {
     if (!p.to) return say(chat, 'Who got the money? Try: maine Satkar ko 500 diye');
     splits = [{ member_id: p.to, share: p.amount }];
     title = 'Payment';
-    line = `💸 ${nm(p.paid_by)} paid ${nm(p.to)} ${inr(p.amount)}${p.method ? ' (' + p.method + ')' : ''}`;
+    payers = [p.paid_by, ...(p.also || [])];
+    line = payers.map((x: string) => `💸 ${nm(x)} paid ${nm(p.to)} ${inr(p.amount)}${p.method ? ' (' + p.method + ')' : ''}`).join('\n');
   } else {
     splits = B.splitEqual(p.amount, p.among);
     title = title || (p.category !== 'other' ? p.category[0].toUpperCase() + p.category.slice(1) : p.kind === 'refund' ? 'Refund' : 'Expense');
     const names = p.among.length === c.members.length ? 'everyone' : p.among.map(nm).join(', ');
     line = `${CAT_EMOJI[p.category] || '🧾'} ${title}\n${p.kind === 'refund' ? '↩️ Refund of ' : ''}${inr(p.amount)} ${p.kind === 'refund' ? 'received by' : 'paid by'} ${nm(p.paid_by)}${p.method ? ' (' + p.method + ')' : ''}\nSplit equally: ${names} (${inr(Math.floor(p.amount / p.among.length))} each)`;
   }
-  const payload = { trip: c.trip, kind: p.kind, title, category: p.category, amount: p.amount, paid_by: p.paid_by, method: p.method || 'upi', splits, new_id: crypto.randomUUID(), chat };
+  const items = payers.map((who: string) => ({ kind: p.kind, title, category: p.category, amount: p.amount, paid_by: who, method: p.method || 'upi', splits, new_id: crypto.randomUUID() }));
+  const payload = { trip: c.trip, items, chat };
   const [row] = await db('telegram_pending', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tg_user: from, payload }) });
   return say(chat, `${line}\n\nSave this?`, { reply_markup: { inline_keyboard: [[{ text: '✅ Save', callback_data: 'ok:' + row.id }, { text: '❌ Cancel', callback_data: 'no:' + row.id }]] } });
 }
@@ -432,9 +441,11 @@ async function onButton(q: any) {
   if (act === 'no') return edit('Cancelled.');
   const p = rows[0].payload;
   try {
-    const eid = await rpc('bot_save_entry', { p_user: c.user, p_trip: p.trip, p_kind: p.kind, p_title: p.title, p_category: p.category, p_amount: p.amount, p_paid_by: p.paid_by, p_method: p.method, p_note: 'via Telegram', p_date: null, p_splits: p.splits, p_new_id: p.new_id });
+    let eid = '';
+    for (const it of p.items) eid = await rpc('bot_save_entry', { p_user: c.user, p_trip: p.trip, p_kind: it.kind, p_title: it.title, p_category: it.category, p_amount: it.amount, p_paid_by: it.paid_by, p_method: it.method, p_note: 'via Telegram', p_date: null, p_splits: it.splits, p_new_id: it.new_id });
     const es = await entriesOf(c.trip), v = (((globalThis as any).Balance.computeNet(es))[c.me.id]) || 0;
-    return edit(`Saved ✅  ${p.title} ${inr(p.amount)}\nYour balance: ${v > 0 ? 'you get ' + inr(v) : v < 0 ? 'you owe ' + inr(-v) : 'settled'}`, { reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: 'undo:' + eid }]] } });
+    const one = p.items.length === 1;
+    return edit(`Saved ✅  ${one ? p.items[0].title + ' ' + inr(p.items[0].amount) : p.items.length + ' payments'}\nYour balance: ${v > 0 ? 'you get ' + inr(v) : v < 0 ? 'you owe ' + inr(-v) : 'settled'}${one ? '' : '\n(/undo removes the last one)'}`, one ? { reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: 'undo:' + eid }]] } } : {});
   } catch (e) { return edit('Could not save: ' + String((e as Error).message).slice(0, 200)); }
 }
 

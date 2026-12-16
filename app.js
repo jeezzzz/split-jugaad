@@ -888,6 +888,7 @@ function entryForm(e, opts = {}) {
     date: (e && e.entry_date) || today(),
     note: (e && e.note) || '',
     qa: '',
+    queue: (e && e._queue) || [],
     mode: 'equal',
     sel: new Set(e && e.kind !== 'settlement' ? e.splits.map((s) => s.member_id) : ids),
     exact: {}, wts: Object.fromEntries(ids.map((i) => [i, '1'])),
@@ -1007,8 +1008,9 @@ function entryForm(e, opts = {}) {
     if (q.title) f.title = q.title; else if (q.kind === 'settlement') f.title = 'Payment';
     f.cat = q.category; if (q.method) f.method = q.method;
     if (q.kind === 'settlement') f.to = q.to; else { f.sel = new Set(q.among); f.mode = 'equal'; }
+    f.queue = (q.also || []).map((id) => ({ paid_by: id, to: q.to, amount: q.amount }));
     draw();
-    toast('Filled in. Check it, then tap Save');
+    toast(f.queue.length ? `${f.queue.length + 1} payments. Save this one, the next opens by itself` : 'Filled in. Check it, then tap Save');
   }
 
   function bind() {
@@ -1059,6 +1061,7 @@ function entryForm(e, opts = {}) {
     renderTrip(true);
     toast(navigator.onLine ? 'Saved' : 'Saved on this phone. Will sync when you have signal.');
     flush();
+    if (f.queue.length) { const nx = f.queue.shift(); setTimeout(() => entryForm({ kind: 'settlement', title: 'Payment', amount: nx.amount, paid_by: nx.paid_by, method: f.method, splits: [{ member_id: nx.to, share: nx.amount }], _queue: f.queue }, { prefill: true }), 350); }
   }
 
   draw();

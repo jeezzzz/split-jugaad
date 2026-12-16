@@ -26,3 +26,10 @@ let bad = 0;
 for (const [s, exp] of cases) { const r = B.parseQuick(s, M, me); const got = { ...r, among: r.among && r.among.join(',') };
   for (const k in exp) if (got[k] !== exp[k]) { bad++; console.log('FAIL', JSON.stringify(s), k, 'got', got[k], 'want', exp[k], '| ->', JSON.stringify(got)); } }
 console.log(bad ? bad + ' failures' : 'hinglish: all ' + cases.length + ' cases pass');
+// multi-payer
+{ const t = (s, me, exp) => { const r = B.parseQuick(s, M, me); const g = { paid_by: r.paid_by, to: r.to, also: (r.also || []).join(','), kind: r.kind };
+    for (const k in exp) if (g[k] !== exp[k]) { console.log('FAIL', s, me, k, g[k], exp[k]); process.exitCode = 1; } };
+  t('Ajeesh and Satkar paid me 100 each', 'Sa', { paid_by: 'Aj', to: 'Sa', also: '', kind: 'settlement' });
+  t('Satkar and Hamza paid me 100 each', 'Aj', { paid_by: 'Sa', to: 'Aj', also: 'Ha', kind: 'settlement' });
+  t('Satkar aur Hamza ne mujhe 100 100 diye', 'Aj', { paid_by: 'Sa', to: 'Aj', also: 'Ha', kind: 'settlement' });
+  console.log('multi-payer checked'); }

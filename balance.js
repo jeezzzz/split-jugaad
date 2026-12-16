@@ -162,7 +162,7 @@
     members.forEach((m) => { const n = m.name.toLowerCase().trim(); alias[n.replace(/\s+/g, '')] = m.id; const f = n.split(/\s+/)[0]; if (!(f in alias)) alias[f] = m.id; });
     const nm = (id) => (members.find((m) => m.id === id) || { name: '' }).name;
     const refOf = (w) => alias[w] || (/^(i|me|my|myself|main|mai|mere)$/.test(w) ? me : null);
-    const S = { ne: null, from: null, dat: null, fr: [], ex: [], all: false, give: false, spend: false, took: false, got: false, loan: false, refund: false, method: null, amount: null, words: [] };
+    const S = { nes: [], ne: null, from: null, dat: null, fr: [], ex: [], all: false, give: false, spend: false, took: false, got: false, loan: false, refund: false, method: null, amount: null, words: [] };
     const add = (arr, ids) => ids.forEach((x) => { if (!arr.includes(x)) arr.push(x); });
     for (let i = 0; i < toks.length;) {
       const w = toks[i];
@@ -192,7 +192,7 @@
           else if (/^(by)$/.test(prev || '')) part = 'ne';
         } else if (toks[j] === 'ne' && part === 'ne') { /* "main ne" */ }
         if (w === 'main' || w === 'mai') { if (toks[i + 1] === 'ne') { part = 'ne'; j = i + 2; } }
-        if (part === 'ne') S.ne = S.ne || ids[0];
+        if (part === 'ne') { S.ne = S.ne || ids[0]; ids.forEach((x) => { if (!S.nes.includes(x)) S.nes.push(x); }); }
         else if (part === 'se') S.from = S.from || ids[0];
         else if (part === 'ko') S.dat = S.dat || ids;
         else if (part === 'for') add(S.fr, ids);
@@ -216,7 +216,8 @@
     }
     // 3. Decide what the sentence means, then write it in English.
     let kind = 'expense', payer = S.ne || me, to = null;
-    if (S.took && S.from) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
+    if (S.nes.length > 1 && (S.give || S.loan) && S.dat) { kind = 'settlement'; payer = S.nes[0]; to = S.dat[0]; }
+    else if (S.took && S.from) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
     else if (S.got && S.from && !S.refund) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
     else if ((S.give || S.loan) && S.dat) { kind = 'settlement'; payer = S.ne || me; to = S.dat[0]; }
     else if (S.refund || S.got && !S.from) kind = 'refund';
@@ -224,7 +225,7 @@
     if (kind === 'settlement' && payer === to) kind = 'expense';
     const subj = (id) => (id === me ? 'i' : nm(id)), obj = (id) => (id === me ? 'me' : nm(id));
     const amt = S.amount == null ? '' : S.amount, meth = S.method ? ' ' + S.method : '';
-    if (kind === 'settlement') return `${subj(payer)} gave ${obj(to)} ${amt}${meth}`;
+    if (kind === 'settlement') return `${(S.nes.length > 1 ? S.nes : [payer]).map(subj).join(' and ')} gave ${obj(to)} ${amt}${meth}`;
     const who = (ids) => ids.map(obj).join(' ');
     const fr = (S.dat && !S.give ? S.fr.concat(S.dat) : S.fr);
     let tail = '';
@@ -260,8 +261,14 @@
     if (/refund|cancel|got back|money back/.test(t)) out.kind = 'refund';
     // Payer: the name just before the verb, or "by <name>".
     const by = t.match(/ by ([a-z.]+)/);
+    // "A and B paid me 100 each": several payers -> first one here, the rest in out.also.
+    const beforeIds = vAt >= 0 ? [...new Set(found.filter((f) => f.at < vAt).map((f) => f.id))] : [];
+    const afterIds = vAt >= 0 ? found.filter((f) => f.at > vAt).map((f) => f.id) : [];
+    let multi = null;
+    if (beforeIds.length > 1 && afterIds.length && !/ (split|between|among|for|except) /.test(t)) { const pay = beforeIds.filter((id) => !afterIds.includes(id)); if (pay.length) multi = pay; }
     const before = vAt >= 0 ? found.filter((f) => f.at < vAt).pop() : null;
-    if (before) out.paid_by = before.id;
+    if (multi) { out.paid_by = multi[0]; out.also = multi.slice(1); }
+    else if (before) out.paid_by = before.id;
     else if (by) { const f = found.find((q) => q.at === by.index + 4); if (f) out.paid_by = f.id; }
     // Payment: "<A> paid/gave/sent (to) <B> ..." with no split words.
     const afterVerb = vAt >= 0 ? found.find((f) => f.at > vAt && f.id !== out.paid_by) : null;

@@ -88,3 +88,7 @@ grant execute on function bot_link(text, bigint), bot_as(uuid), bot_delete_entry
 grant usage on schema public to service_role;
 grant select, insert, update, delete on telegram_links, telegram_codes, telegram_pending to service_role;
 grant select on members, entries, splits, trips, profiles to service_role;
+
+-- keep-alive ping (called by .github/workflows/keepalive.yml)
+create or replace function ping() returns text language sql stable security invoker set search_path = public as $$ select 'ok'::text || (select count(*) from pg_catalog.pg_namespace)::text $$;
+grant execute on function ping() to anon, authenticated;

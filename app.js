@@ -3,7 +3,7 @@
 // Reads come from Supabase (and a saved copy on the phone). Every change goes into a
 // queue on the phone first and is sent when there is network, so nothing is lost in the mountains.
 
-const APP_VERSION = '2.2';
+const APP_VERSION = '2.3';
 const PROJECT_REF = new URL(CONFIG.SUPABASE_URL).hostname.split('.')[0];
 const AUTH_KEY = `sb-${PROJECT_REF}-auth-token`;
 
@@ -627,7 +627,7 @@ function balancesTab(net, me) {
       const upi = t.from === me && to && to.upi;
       return `<div style="padding:10px 0;border-bottom:1px solid var(--b)"><div class="row"><span><b>${esc(nm(t.from))}</b> → <b>${esc(nm(t.to))}</b></span><b>${inr(t.amount)}</b></div>
         <div class="btns" style="margin-top:8px">
-          ${upi ? `<a class="s" style="text-align:center;text-decoration:none" href="${upiLink(to, t.amount)}">Pay with UPI</a>` : ''}
+          ${upi ? `<a class="s" style="text-align:center;text-decoration:none" data-upipay="${i}" href="${upiLink(to, t.amount)}">Pay with UPI</a>` : ''}
           <button class="s" data-paid="${i}">Mark as paid</button></div>
         ${t.from === me && to && !to.upi ? `<div class="m" style="margin-top:6px">Ask ${esc(to.name)} to add their UPI ID in People for one-tap pay.</div>` : ''}
         ${upi ? `<div class="m" style="margin-top:6px">UPI: ${esc(to.upi)} <button class="link" data-copy="${esc(to.upi)}">Copy</button></div>` : ''}</div>`;
@@ -1078,7 +1078,19 @@ function entryForm(e, opts = {}) {
 // ---------- keep in sync ----------
 window.addEventListener('online', () => { S.offline = false; flush(); if (S.view === 'trip') refreshTrip(); });
 window.addEventListener('offline', () => { S.offline = true; updateSyncUI(); });
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest && ev.target.closest('[data-upipay]');
+  if (!a) return;
+  const t = Balance.simplify(Balance.computeNet(viewEntries()))[+a.dataset.upipay];
+  if (t) S.upiPending = { from: t.from, to: t.to, amount: t.amount, at: Date.now() };
+});
 document.addEventListener('visibilitychange', () => {
+  // Came back from the UPI app: offer to record the payment so balances update.
+  const up = S.upiPending;
+  if (document.visibilityState === 'visible' && up && Date.now() - up.at < 30 * 60e3 && S.view === 'trip') {
+    S.upiPending = null;
+    toast(`Paid ${inr(up.amount)} to ${nm(up.to)}? Tap here to record it`, false, () => entryForm({ kind: 'settlement', title: 'Payment', amount: up.amount, paid_by: up.from, method: 'upi', splits: [{ member_id: up.to, share: up.amount }] }, { prefill: true }));
+  }
   if (document.visibilityState === 'visible' && S.user) { flush(); if (S.view === 'trip') refreshTrip(); }
 });
 setInterval(() => {

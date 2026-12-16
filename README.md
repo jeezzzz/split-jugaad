@@ -156,3 +156,18 @@ It understands number words (*dedh, dhai, saade teen sau, paanch hazaar, 1 lakh*
 7. Each person: app → People → **Connect Telegram** → tap the button (or send the 6-digit code to the bot).
 
 Bot commands: type an expense, `/balance`, `/list`, `/undo`, `/help`. In a group chat start with `/add`. The bot always asks before saving, and every bot entry can be undone.
+
+## Kitty, Telegram pings, nightly backup (v5)
+
+Run `supabase/v5_extras.sql` once in the Supabase SQL Editor, redeploy the `telegram-bot` function
+(`node tools/build-bot.js`, paste `index.ts`), then set the webhook secret for the database once:
+
+```sql
+update app_config set value = '<your TELEGRAM_WEBHOOK_SECRET>' where key = 'bot_secret';
+```
+
+- **Kitty:** Balances tab → Start a kitty. "Add money" records a payment into it; "Spend from kitty" is an expense paid by Kitty.
+  In the bot: "500 petrol from kitty", "Satkar put 2000 in kitty", `/kitty`.
+- **Pings:** when someone saves an entry that involves you, the bot messages you (on by default, `/notify off`).
+- **Daily summary:** opt-in per person (`/daily on` or People → Telegram card), sent 9 pm IST.
+- **Backup:** every night 11 pm IST the trip creator gets a CSV in Telegram. `/backup` sends one now.

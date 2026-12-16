@@ -3,7 +3,7 @@
 // Reads come from Supabase (and a saved copy on the phone). Every change goes into a
 // queue on the phone first and is sent when there is network, so nothing is lost in the mountains.
 
-const APP_VERSION = '2.3';
+const APP_VERSION = '2.4';
 const PROJECT_REF = new URL(CONFIG.SUPABASE_URL).hostname.split('.')[0];
 const AUTH_KEY = `sb-${PROJECT_REF}-auth-token`;
 
@@ -420,6 +420,8 @@ async function joinFlow(code) {
 
 // ---------- one trip ----------
 const memberById = (id) => S.members.find((m) => m.id === id);
+const people = () => S.members.filter((m) => !m.is_kitty);
+const kittyOf = () => S.members.find((m) => m.is_kitty);
 const meId = () => { const m = S.members.find((x) => x.user_id === S.user.id); return m ? m.id : null; };
 const nm = (id) => (id === meId() ? 'You' : (memberById(id) || {}).name || 'Someone');
 const nmObj = (id) => (id === meId() ? 'you' : nm(id)); // mid-sentence: "Dev paid you"
@@ -434,6 +436,7 @@ const hashStr = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.c
 function avatar(m, size = 34) {
   const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.55)}px`;
   if (!m) return `<div class="av" style="${st}">?</div>`;
+  if (m.is_kitty) return `<div class="av" style="${st};background:linear-gradient(135deg,#f59e0b,#b45309)">💰</div>`;
   if (m.avatar) return `<img class="av" alt="" src="${esc(m.avatar)}" style="${st}">`;
   const h = hashStr(m.id);
   return `<div class="av" style="${st};background:linear-gradient(135deg,hsl(${h % 360} 65% 52%),hsl(${(h >> 3) % 360} 70% 38%))">${AV_EMOJI[h % AV_EMOJI.length]}</div>`;
@@ -489,7 +492,7 @@ async function refreshTrip(light) {
   try {
     const [t, m, e] = await Promise.all([
       sb.from('trips').select(light ? 'id, name, code, created_by, created_at' : '*').eq('id', id).maybeSingle(),
-      sb.from('members').select(light ? 'id, trip_id, user_id, name, upi, created_at' : '*').eq('trip_id', id).order('created_at'),
+      sb.from('members').select(light ? 'id, trip_id, user_id, name, upi, is_kitty, created_at' : '*').eq('trip_id', id).order('created_at'),
       sb.from('entries').select('*, splits(member_id, share)').eq('trip_id', id)
         .order('entry_date', { ascending: false }).order('created_at', { ascending: false }),
     ]);
@@ -616,9 +619,15 @@ function entryRow(e, me) {
 // ----- Balances tab -----
 function balancesTab(net, me) {
   const plan = Balance.simplify(net);
-  const max = Math.max(1, ...S.members.map((m) => Math.abs(net[m.id] || 0)));
-  return `<div class="card"><h3>Who's up, who's down</h3>
-    ${S.members.map((m) => { const v = net[m.id] || 0; return `<div style="padding:6px 0"><div class="row"><span class="ell">${esc(nm(m.id))}</span>
+  const max = Math.max(1, ...people().map((m) => Math.abs(net[m.id] || 0)));
+  const k = kittyOf(), meM = memberById(me), held = k ? -(net[k.id] || 0) : 0;
+  const nudge = meM && !meM.upi ? `<div class="card" style="border-color:var(--acc)"><b>Add your UPI ID</b><div class="m" style="margin:4px 0 8px">Then friends who owe you can pay in one tap.</div><button class="s" id="upinudge">Add my UPI ID</button></div>` : '';
+  const kcard = k ? `<div class="card"><div class="row"><h3 style="margin:0">💰 Kitty</h3><span class="${held >= 0 ? 'pos' : 'neg'}"><b>${held >= 0 ? 'holds ' + inr(held) : 'short by ' + inr(-held)}</b></span></div>
+      <div class="m" style="margin:6px 0 10px">Shared cash. Add money here, and pick <b>Paid by: Kitty</b> when you spend from it. What is left is returned in "Settle up".${k.upi ? ' Holder UPI: ' + esc(k.upi) : ''}</div>
+      <div class="btns" style="margin:0"><button class="s" id="kadd">+ Add money</button><button class="s" id="kspend">Spend from kitty</button><button class="s" id="kedit">Kitty UPI</button></div></div>`
+    : `<div class="card"><div class="row"><h3 style="margin:0">💰 Shared kitty</h3><button class="s" id="kstart">Start a kitty</button></div><div class="m" style="margin-top:6px">One person holds shared cash for the trip. Everyone adds money, and you can pay expenses from it.</div></div>`;
+  return `${nudge}${kcard}<div class="card"><h3>Who's up, who's down</h3>
+    ${people().map((m) => { const v = net[m.id] || 0; return `<div style="padding:6px 0"><div class="row"><span class="ell">${esc(nm(m.id))}</span>
       <span class="${v > 0 ? 'pos' : v < 0 ? 'neg' : 'm'}">${v > 0 ? 'gets ' + inr(v) : v < 0 ? 'owes ' + inr(-v) : 'settled'}</span></div>
       <div class="bar ${v < 0 ? 'neg' : ''}"><i style="width:${Math.round(Math.abs(v) / max * 100)}%"></i></div></div>`; }).join('')}</div>
   <div class="card"><h3>Settle up: fewest payments</h3>
@@ -627,7 +636,7 @@ function balancesTab(net, me) {
       const upi = t.from === me && to && to.upi;
       return `<div style="padding:10px 0;border-bottom:1px solid var(--b)"><div class="row"><span><b>${esc(nm(t.from))}</b> → <b>${esc(nm(t.to))}</b></span><b>${inr(t.amount)}</b></div>
         <div class="btns" style="margin-top:8px">
-          ${upi ? `<a class="s" style="text-align:center;text-decoration:none" data-upipay="${i}" href="${upiLink(to, t.amount)}">Pay with UPI</a>` : ''}
+          ${upi ? `<a class="s" style="text-align:center;text-decoration:none" data-upipay="${i}" href="${upiLink(to, t.amount)}">Pay with UPI</a>` : (t.from === me ? `<button class="s" data-upiask="${i}">Pay with UPI</button>` : '')}
           <button class="s" data-paid="${i}">Mark as paid</button></div>
         ${t.from === me && to && !to.upi ? `<div class="m" style="margin-top:6px">Ask ${esc(to.name)} to add their UPI ID in People for one-tap pay.</div>` : ''}
         ${upi ? `<div class="m" style="margin-top:6px">UPI: ${esc(to.upi)} <button class="link" data-copy="${esc(to.upi)}">Copy</button></div>` : ''}</div>`;
@@ -653,9 +662,9 @@ function summaryTab(ents, net) {
   const cats = Object.entries(st.byCat).sort((a, b) => b[1] - a[1]);
   const maxCat = Math.max(1, ...cats.map((c) => Math.abs(c[1])));
   return `<div class="card"><div class="m">Total trip cost (after refunds)</div><div class="bal">${inr(st.total)}</div>
-    <div class="m">${st.count} entries · ${days.length} day${days.length === 1 ? '' : 's'} · ${inr(Math.round(st.total / Math.max(1, S.members.length)))} per person on average</div></div>
+    <div class="m">${st.count} entries · ${days.length} day${days.length === 1 ? '' : 's'} · ${inr(Math.round(st.total / Math.max(1, people().length)))} per person on average</div></div>
   <div class="card"><h3>Per person</h3><table><tr><th>Name</th><th>Paid</th><th>Share</th><th>Balance</th></tr>
-    ${S.members.map((m) => { const v = net[m.id] || 0; return `<tr><td>${esc(m.name)}</td><td>${inr(st.paid[m.id] || 0)}</td><td>${inr(st.share[m.id] || 0)}</td>
+    ${people().map((m) => { const v = net[m.id] || 0; return `<tr><td>${esc(m.name)}</td><td>${inr(st.paid[m.id] || 0)}</td><td>${inr(st.share[m.id] || 0)}</td>
       <td class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${v > 0 ? '+' : ''}${inr(v)}</td></tr>`; }).join('')}</table>
     <p class="m"><b>Paid</b> = money they put in (minus refunds they received). <b>Share</b> = what they actually used.
     <b>Balance</b> = paid − share, adjusted for payments between people. + gets money back, − owes.</p></div>
@@ -668,7 +677,7 @@ function summaryTab(ents, net) {
 function summaryText(ents, net) {
   const st = Balance.stats(ents);
   return `🧾 ${S.trip.name}\nTotal: ${inr(st.total)} (${st.count} expenses)\n\n` +
-    S.members.map((m) => { const v = net[m.id] || 0; return `${m.name}: paid ${inr(st.paid[m.id] || 0)}, share ${inr(st.share[m.id] || 0)}, ${v > 0 ? 'gets ' + inr(v) : v < 0 ? 'owes ' + inr(-v) : 'settled'}`; }).join('\n') +
+    people().map((m) => { const v = net[m.id] || 0; return `${m.name}: paid ${inr(st.paid[m.id] || 0)}, share ${inr(st.share[m.id] || 0)}, ${v > 0 ? 'gets ' + inr(v) : v < 0 ? 'owes ' + inr(-v) : 'settled'}`; }).join('\n') +
     '\n\n' + planText(net);
 }
 function exportCSV(ents) {
@@ -697,8 +706,8 @@ function peopleTab(net) {
     <p class="m" style="text-align:center">Send the link. They open it, create an account and pick their name.</p>
     <button class="p" id="invite">Share invite link</button>
     <div class="m" style="margin-top:8px;word-break:break-all;text-align:center">${esc(link)}</div></div>
-  <div class="card"><h3>People (${S.members.length})</h3>
-    ${S.members.map((m) => { const v = net[m.id] || 0; return `<div class="mrow" data-mem="${m.id}" style="cursor:pointer">${avatar(m, 40)}
+  <div class="card"><h3>People (${people().length})</h3>
+    ${people().map((m) => { const v = net[m.id] || 0; return `<div class="mrow" data-mem="${m.id}" style="cursor:pointer">${avatar(m, 40)}
       <div class="nm"><div class="ell"><b>${esc(m.name)}</b>${m.user_id === S.user.id ? ' (you)' : ''}${m.user_id && m.user_id === S.trip.created_by ? '<span class="tag">creator</span>' : ''}</div>
       <div class="m ell">${m.user_id ? 'joined' : 'not joined yet, can still be added to expenses'}${m.upi ? ' · UPI ' + esc(m.upi) : ''}</div></div>
       <span class="${v > 0 ? 'pos' : v < 0 ? 'neg' : 'm'}">${v ? inr(v) : ''}</span> <span class="m">›</span></div>`; }).join('')}
@@ -713,7 +722,8 @@ function peopleTab(net) {
     <button class="s" id="chpw" style="width:100%;margin-bottom:8px">Change my password</button>
     <button class="s" id="lo2" style="width:100%">Log out</button></div>
   ${(window.CONFIG && CONFIG.TELEGRAM_BOT) ? `<div class="card"><h3>Telegram bot</h3><p class="m">Add expenses by chatting with the bot, in English or Hinglish. No need to open the app.</p>
-    <div class="btns" style="margin:0"><button class="s" id="tgc">Connect Telegram</button><button class="s" id="tgd">Disconnect</button></div></div>` : ''}
+    <div class="btns" style="margin:0"><button class="s" id="tgc">Connect Telegram</button><button class="s" id="tgd">Disconnect</button></div>
+    <div id="tgprefs" style="margin-top:10px"></div></div>` : ''}
   ${(matchMedia('(display-mode: standalone)').matches || navigator.standalone) ? '' : installCard()}
   <p class="m" style="text-align:center">v${APP_VERSION}${S.syncedAt ? ' · synced ' + fmtTime(S.syncedAt) : ''}</p>`;
 }
@@ -780,8 +790,22 @@ function bindTab(ents, net) {
     $$('[data-paid]').forEach((b) => {
       b.onclick = () => { const t = plan[+b.dataset.paid]; entryForm({ kind: 'settlement', title: 'Payment', amount: t.amount, paid_by: t.from, method: 'upi', splits: [{ member_id: t.to, share: t.amount }] }, { prefill: true }); };
     });
+    $$('[data-upiask]').forEach((b) => {
+      b.onclick = () => {
+        const t = plan[+b.dataset.upiask], to = memberById(t.to);
+        const id = (prompt(`${to.name} has not added a UPI ID yet.\nType their UPI ID to pay now (or cancel and ask them to add it in People):`) || '').trim();
+        if (!/^[\w.\-]{2,}@[\w.\-]{2,}$/.test(id)) { if (id) toast('That does not look like a UPI ID (name@bank)', true); return; }
+        S.upiPending = { from: t.from, to: t.to, amount: t.amount, at: Date.now() };
+        location.href = upiLink({ ...to, upi: id }, t.amount);
+      };
+    });
     $$('[data-copy]').forEach((b) => { b.onclick = () => navigator.clipboard.writeText(b.dataset.copy).then(() => toast('UPI ID copied'), () => {}); });
     $('#shareplan').onclick = () => shareText(planText(net));
+    if ($('#upinudge')) $('#upinudge').onclick = () => memberSheet(me);
+    if ($('#kstart')) $('#kstart').onclick = (ev) => busy(ev.currentTarget, '…', async () => { await call('create_kitty', { p_trip: S.trip.id }); await refreshTrip(); toast('Kitty started'); });
+    if ($('#kadd')) $('#kadd').onclick = () => { const k = kittyOf(); entryForm({ kind: 'settlement', title: 'Added to kitty', paid_by: me, method: 'cash', splits: [{ member_id: k.id, share: 0 }] }, { prefill: true }); setTimeout(() => { const a = $('#f-amt'); if (a) a.focus(); }, 300); };
+    if ($('#kspend')) $('#kspend').onclick = () => { const k = kittyOf(); entryForm({ kind: 'expense', title: '', paid_by: k.id, method: 'cash', splits: people().map((m) => ({ member_id: m.id, share: 0 })) }, { prefill: true }); };
+    if ($('#kedit')) $('#kedit').onclick = () => memberSheet(kittyOf().id);
   } else if (S.tab === 'sum') {
     $('#sharesum').onclick = () => shareText(summaryText(ents, net));
     $('#csv').onclick = () => exportCSV(ents);
@@ -821,6 +845,13 @@ function bindTab(ents, net) {
     };
     $('#lo2').onclick = logout;
     if ($('#tgc')) {
+      sb.from('telegram_links').select('notify, daily').maybeSingle().then(({ data }) => {
+        const box = $('#tgprefs'); if (!box || !data) return;
+        box.innerHTML = `<label class="mrow"><input type="checkbox" id="tgn" ${data.notify ? 'checked' : ''}><span class="nm">Message me when an entry involves me</span></label>
+          <label class="mrow"><input type="checkbox" id="tgdaily" ${data.daily ? 'checked' : ''}><span class="nm">Send me a short summary every night (9 pm)</span></label>`;
+        const save = async () => { const { error } = await sb.rpc('set_telegram_prefs', { p_notify: $('#tgn').checked, p_daily: $('#tgdaily').checked }); toast(error ? errMsg(error) : 'Saved', !!error); };
+        $('#tgn').onchange = save; $('#tgdaily').onchange = save;
+      });
       $('#tgc').onclick = async () => {
         const { data, error } = await sb.rpc('make_telegram_code');
         if (error) return toast(errMsg(error), true);
@@ -876,7 +907,7 @@ async function deleteEntry(e) {
 // ---------- add / edit form ----------
 function entryForm(e, opts = {}) {
   const editing = !!(e && e.id && !opts.prefill);
-  const ids = S.members.map((m) => m.id);
+  const ids = people().map((m) => m.id);
   const me = meId() || ids[0];
   const f = {
     kind: (e && e.kind) || 'expense',
@@ -952,7 +983,7 @@ function entryForm(e, opts = {}) {
       <div class="seg">${[['equal', 'Equally'], ['exact', 'Exact ₹'], ['shares', 'By shares']].map(([k, l]) => `<button data-mode="${k}" class="${f.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <div class="row" style="margin:-4px 0 4px"><span class="m">${f.mode === 'shares' ? 'e.g. 2 for someone who had double' : f.mode === 'exact' ? 'Type each person\'s amount' : 'Untick people who were not part of it'}</span>
         <span><button class="link" id="f-all">All</button> · <button class="link" id="f-none">None</button></span></div>
-      ${S.members.map((m) => `<label class="mrow"><input type="checkbox" data-sel="${m.id}" ${f.sel.has(m.id) ? 'checked' : ''}>
+      ${people().map((m) => `<label class="mrow"><input type="checkbox" data-sel="${m.id}" ${f.sel.has(m.id) ? 'checked' : ''}>
         <span class="nm ell">${esc(nm(m.id))}</span>
         ${f.sel.has(m.id) && f.mode === 'exact' ? `<input class="mini" inputmode="decimal" autocomplete="off" data-exact="${m.id}" value="${esc(f.exact[m.id] || '')}" placeholder="₹">` : ''}
         ${f.sel.has(m.id) && f.mode === 'shares' ? `<input class="mini sm" inputmode="decimal" autocomplete="off" data-wt="${m.id}" value="${esc(f.wts[m.id])}">` : ''}
@@ -1002,7 +1033,7 @@ function entryForm(e, opts = {}) {
   function quickFill() {
     grab();
     f.qa = $('#f-qa', sh).value;
-    const q = Balance.parseQuick(f.qa, S.members.map((m) => ({ id: m.id, name: m.name })), me);
+    const q = Balance.parseQuick(f.qa, S.members.map((m) => ({ id: m.id, name: m.name, kitty: !!m.is_kitty })), me);
     if (!(q.amount > 0)) { toast('Add an amount, e.g. "Satkar paid 1200 dinner"', true); return; }
     f.kind = q.kind; f.amt = String(q.amount / 100); f.paid_by = q.paid_by || me;
     if (q.title) f.title = q.title; else if (q.kind === 'settlement') f.title = 'Payment';

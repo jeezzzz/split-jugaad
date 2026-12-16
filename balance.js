@@ -187,6 +187,7 @@
           else if (H_BINA.has(t0)) { part = 'ex'; j++; }
           else if (H_LIYE.has(t0)) { part = 'for'; j++; }
           else if (/^(ka|ki|ke)$/.test(t0 || '')) j++;
+          else if (/^(gave|to)$/.test(prev || '')) part = 'ko';
           else if (/^(for|among|between|split|with)$/.test(prev || '')) part = 'for';
           else if (/^(except|without|minus)$/.test(prev || '')) part = 'ex';
           else if (/^(by)$/.test(prev || '')) part = 'ne';
@@ -219,7 +220,7 @@
     if (!S.ne && S.plain.length === 1 && !S.fr.length && !S.ex.length && !S.all && !S.dat) { S.ne = S.plain[0]; S.nes = [S.ne]; } else add(S.fr, S.plain);
     // 3. Decide what the sentence means, then write it in English.
     let kind = 'expense', payer = S.ne || me, to = null;
-    if (S.sabko && S.give && !S.dat) S.dat = members.map((m) => m.id).filter((id) => id !== (S.ne || me));
+    if (S.sabko && S.give && !S.dat) S.dat = members.filter((m) => !m.kitty).map((m) => m.id).filter((id) => id !== (S.ne || me));
     if (S.nes.length > 1 && (S.give || S.loan) && S.dat) { kind = 'settlement'; payer = S.nes[0]; to = S.dat[0]; }
     else if (S.took && S.from) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
     else if (S.got && S.from && !S.refund) { kind = 'settlement'; payer = S.from; to = S.ne || me; }
@@ -279,8 +280,26 @@
     const total = parts.reduce((a, x) => a + x.amount, 0) / 100;
     return { text: `${parts[0].name} paid ${total} ${rest}`, parts: parts.map((x) => ({ paid_by: x.paid_by, amount: x.amount })) };
   }
+  // Kitty (shared cash pool) phrases -> forms the parser already understands.
+  //   "500 petrol from kitty" / "kitty se 500 ka petrol" -> "Kitty paid 500 petrol"
+  //   "Satkar put 2000 in kitty" / "kitty me 2000 daale"  -> "Satkar 2000 gave Kitty"
+  function kittyRewrite(text, members) {
+    const k = members.find((m) => m.kitty);
+    if (!k) return text;
+    let t = String(text || '');
+    const kw = '(?:the\\s+)?kitty';
+    const put = new RegExp('\\b(?:put|add|added|deposit|deposited|contribute|contributed|daale|daala|dala|dalo|jama(?:\\s+kiye|\\s+kiya|\\s+karo)?)\\b', 'i');
+    if (new RegExp('\\b' + kw + '\\b', 'i').test(t) && put.test(t)) {
+      t = t.replace(put, ' ').replace(new RegExp('\\b(?:in|into|to|mein|me|ko|for)?\\s*' + kw + '\\b(?:\\s+(?:mein|me|ko))?', 'i'), ' ').replace(/\s+/g, ' ').trim();
+      return t + ' gave ' + k.name;
+    }
+    const from = new RegExp('\\b(?:from|using|via|se)\\s+' + kw + '\\b(?:\\s+se)?|\\b' + kw + '\\s+se\\b', 'i');
+    if (from.test(t)) return k.name + ' paid ' + t.replace(from, ' ').replace(/\s+/g, ' ').trim();
+    return t;
+  }
   function parseQuick(text, members, me) {
     text = fixNames(text, members);
+    text = kittyRewrite(text, members);
     { const mp = splitPayers(text, members);
       if (mp) { const r = parseQuick(mp.text, members, me); if (r.kind !== 'settlement') { r.parts = mp.parts; r.paid_by = mp.parts[0].paid_by; r.amount = mp.parts[0].amount; r.notes.push('Several people paid: ' + mp.parts.length + ' entries'); } return r; } }
     { const h = hinglish(text, members, me); if (h) text = h; }
@@ -341,13 +360,13 @@
       if (ex) {
         const cut = ex.index + ex[1].length + 1;
         const exclude = new Set(found.filter((f) => f.at >= cut).map((f) => f.id));
-        out.among = members.map((m) => m.id).filter((id) => !exclude.has(id));
+        out.among = members.filter((m) => !m.kitty).map((m) => m.id).filter((id) => !exclude.has(id));
       } else if (sp && !/ (all|everyone|everybody|sab|sabka) /.test(sp[2] + ' ')) {
         const cut = sp.index + sp[1].length + 1;
         const ids = [...new Set(found.filter((f) => f.at >= cut).map((f) => f.id))];
         if (ids.length) { if (/ (and me|me too|incl|including) /.test(t) && !ids.includes(me)) ids.push(me); out.among = ids; }
       }
-      if (!out.among) out.among = members.map((m) => m.id);
+      if (!out.among) out.among = members.filter((m) => !m.kitty).map((m) => m.id);
     }
     // Several payers or several recipients -> one entry each (out.parts).
     let list = null, asPayers = false;

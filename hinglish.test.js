@@ -1,5 +1,6 @@
 const B = require('./balance.js');
 const M = ['Ajeesh','Satkar','Pratyush','Aditya','Hamza'].map((n) => ({ id: n[0] + n[1], name: n }));
+const MK = M.concat([{ id: 'Ki', name: 'Kitty', kitty: true }]);
 const me = 'Aj';
 const ALL = 'Aj,Sa,Pr,Ad,Ha';
 const cases = [
@@ -54,3 +55,14 @@ console.log(bad ? bad + ' failures' : 'hinglish: all ' + cases.length + ' cases 
   for (const [s, me2, exp] of wide) { const r = B.parseQuick(s, M, me2); const g = { ...r, among: r.among && r.among.join(','), P: P(r) };
     for (const k in exp) if (g[k] !== exp[k]) { console.log('FAIL', s, '|', k, 'got', g[k], 'want', exp[k]); process.exitCode = 1; } }
   console.log('wide set checked: ' + wide.length); }
+
+{ const K = (s, me2, exp) => { const r = B.parseQuick(s, MK, me2); const g = { ...r, among: r.among && r.among.join(',') };
+    for (const k in exp) if (g[k] !== exp[k]) { console.log('FAIL kitty', s, '|', k, 'got', g[k], 'want', exp[k]); process.exitCode = 1; } };
+  K('800 petrol from kitty', 'Aj', { paid_by: 'Ki', kind: 'expense', amount: 80000, among: 'Aj,Sa,Pr,Ad,Ha', category: 'fuel' });
+  K('kitty se 500 ka dinner', 'Aj', { paid_by: 'Ki', amount: 50000, category: 'food' });
+  K('Satkar put 2000 in kitty', 'Aj', { kind: 'settlement', paid_by: 'Sa', to: 'Ki', amount: 200000 });
+  K('I added 1500 to kitty', 'Aj', { kind: 'settlement', paid_by: 'Aj', to: 'Ki' });
+  K('Satkar ne kitty me 2000 daale', 'Aj', { kind: 'settlement', paid_by: 'Sa', to: 'Ki', amount: 200000 });
+  K('maine kitty mein 1000 jama kiye', 'Aj', { kind: 'settlement', paid_by: 'Aj', to: 'Ki' });
+  K('Hamza paid 600 cab', 'Aj', { paid_by: 'Ha', among: 'Aj,Sa,Pr,Ad,Ha' });
+  console.log('kitty cases checked'); }

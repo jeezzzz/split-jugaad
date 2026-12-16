@@ -1008,9 +1008,16 @@ function entryForm(e, opts = {}) {
     if (q.title) f.title = q.title; else if (q.kind === 'settlement') f.title = 'Payment';
     f.cat = q.category; if (q.method) f.method = q.method;
     if (q.kind === 'settlement') f.to = q.to; else { f.sel = new Set(q.among); f.mode = 'equal'; }
-    f.queue = (q.also || []).map((id) => ({ paid_by: id, to: q.to, amount: q.amount }));
+    if (q.daysAgo) { const d = new Date(Date.now() - q.daysAgo * 864e5); f.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+    f.queue = [];
+    if (q.parts && q.parts.length > 1) {
+      const mk = (pt) => ({ kind: q.kind, title: f.title || (q.kind === 'settlement' ? 'Payment' : ''), category: f.cat, amount: pt.amount, paid_by: pt.paid_by, method: f.method, entry_date: f.date,
+        splits: q.kind === 'settlement' ? [{ member_id: pt.to, share: pt.amount }] : Balance.splitEqual(pt.amount, q.among) });
+      const first = q.parts[0]; f.amt = String(first.amount / 100); f.paid_by = first.paid_by; if (q.kind === 'settlement') f.to = first.to;
+      const rest = q.parts.slice(1).map(mk); rest.forEach((x, i) => { x._queue = rest.slice(i + 1); }); f.queue = rest;
+    }
     draw();
-    toast(f.queue.length ? `${f.queue.length + 1} payments. Save this one, the next opens by itself` : 'Filled in. Check it, then tap Save');
+    toast(f.queue.length ? `${f.queue.length + 1} entries. Save this one, the next opens by itself` : q.notes.find((n) => /^(Unequal|"each")/.test(n)) || 'Filled in. Check it, then tap Save');
   }
 
   function bind() {
@@ -1061,7 +1068,7 @@ function entryForm(e, opts = {}) {
     renderTrip(true);
     toast(navigator.onLine ? 'Saved' : 'Saved on this phone. Will sync when you have signal.');
     flush();
-    if (f.queue.length) { const nx = f.queue.shift(); setTimeout(() => entryForm({ kind: 'settlement', title: 'Payment', amount: nx.amount, paid_by: nx.paid_by, method: f.method, splits: [{ member_id: nx.to, share: nx.amount }], _queue: f.queue }, { prefill: true }), 350); }
+    if (f.queue.length) { const nx = f.queue[0]; setTimeout(() => entryForm(nx, { prefill: true }), 350); }
   }
 
   draw();

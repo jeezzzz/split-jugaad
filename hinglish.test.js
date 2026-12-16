@@ -26,10 +26,31 @@ let bad = 0;
 for (const [s, exp] of cases) { const r = B.parseQuick(s, M, me); const got = { ...r, among: r.among && r.among.join(',') };
   for (const k in exp) if (got[k] !== exp[k]) { bad++; console.log('FAIL', JSON.stringify(s), k, 'got', got[k], 'want', exp[k], '| ->', JSON.stringify(got)); } }
 console.log(bad ? bad + ' failures' : 'hinglish: all ' + cases.length + ' cases pass');
-// multi-payer
-{ const t = (s, me, exp) => { const r = B.parseQuick(s, M, me); const g = { paid_by: r.paid_by, to: r.to, also: (r.also || []).join(','), kind: r.kind };
-    for (const k in exp) if (g[k] !== exp[k]) { console.log('FAIL', s, me, k, g[k], exp[k]); process.exitCode = 1; } };
-  t('Ajeesh and Satkar paid me 100 each', 'Sa', { paid_by: 'Aj', to: 'Sa', also: '', kind: 'settlement' });
-  t('Satkar and Hamza paid me 100 each', 'Aj', { paid_by: 'Sa', to: 'Aj', also: 'Ha', kind: 'settlement' });
-  t('Satkar aur Hamza ne mujhe 100 100 diye', 'Aj', { paid_by: 'Sa', to: 'Aj', also: 'Ha', kind: 'settlement' });
-  console.log('multi-payer checked'); }
+// wide set: [sentence, me, expectations]. parts shown as "paid_by>to:amount" list.
+{ const P = (r) => (r.parts || []).map((x) => x.paid_by + (x.to ? '>' + x.to : '') + ':' + x.amount / 100).join(' ');
+  const wide = [
+   ['Ajeesh and Satkar paid me 100 each', 'Sa', { paid_by: 'Aj', to: 'Sa', kind: 'settlement' }],
+   ['Satkar and Hamza paid me 100 each', 'Aj', { kind: 'settlement', P: 'Sa>Aj:100 Ha>Aj:100' }],
+   ['Satkar aur Hamza ne mujhe 100 100 diye', 'Aj', { kind: 'settlement', P: 'Sa>Aj:100 Ha>Aj:100' }],
+   ['Satkar and Hamza paid 1000 for dinner', 'Aj', { kind: 'expense', P: 'Sa:500 Ha:500', category: 'food' }],
+   ['Satkar and Hamza paid 500 each for dinner', 'Aj', { P: 'Sa:500 Ha:500' }],
+   ['Satkar paid 1000 and Hamza paid 500 for petrol', 'Aj', { P: 'Sa:1000 Ha:500', category: 'fuel' }],
+   ['Satkar ne 1000 diye aur Hamza ne 500 diye petrol ke liye', 'Aj', { P: 'Sa:1000 Ha:500', category: 'fuel' }],
+   ['Hamza paid 300 to Satkar', 'Aj', { kind: 'settlement', paid_by: 'Ha', to: 'Sa', amount: 30000 }],
+   ['Hamza paid 300 to Satkar and Aditya', 'Aj', { kind: 'settlement', P: 'Ha>Sa:150 Ha>Ad:150' }],
+   ['I paid Satkar and Hamza 200 each', 'Aj', { P: 'Aj>Sa:200 Aj>Ha:200' }],
+   ['maine sabko 100 diye', 'Aj', { P: 'Aj>Sa:100 Aj>Pr:100 Aj>Ad:100 Aj>Ha:100' }],
+   ['Satkar aur Hamza ne 1000 ka petrol bharwaya', 'Aj', { P: 'Sa:500 Ha:500', category: 'fuel' }],
+   ['1200rs dinner Satkar paid', 'Aj', { amount: 120000, paid_by: 'Sa' }],
+   ['dinner 1200/- Satkar', 'Aj', { amount: 120000, paid_by: 'Sa' }],
+   ['hamza 300 chai', 'Aj', { paid_by: 'Ha', amount: 30000 }],
+   ['day 3 dinner 1200 Satkar paid', 'Aj', { amount: 120000, paid_by: 'Sa' }],
+   ['Satkr paid 800 for Hamz', 'Aj', { paid_by: 'Sa', among: 'Ha' }],
+   ['Pratik paid 400 chai', 'Aj', { paid_by: 'Pr', category: 'food' }],
+   ['Satkar paid 1200 for dinner yesterday', 'Aj', { daysAgo: 1, title: 'Dinner' }],
+   ['kal ka khana 900 Hamza ne diya', 'Aj', { daysAgo: 1, paid_by: 'Ha', category: 'food' }],
+   ['Satkar ne 4 log ke liye 2000 ka khana liya', 'Aj', { amount: 200000, paid_by: 'Sa' }],
+  ];
+  for (const [s, me2, exp] of wide) { const r = B.parseQuick(s, M, me2); const g = { ...r, among: r.among && r.among.join(','), P: P(r) };
+    for (const k in exp) if (g[k] !== exp[k]) { console.log('FAIL', s, '|', k, 'got', g[k], 'want', exp[k]); process.exitCode = 1; } }
+  console.log('wide set checked: ' + wide.length); }

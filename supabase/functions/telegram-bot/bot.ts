@@ -67,12 +67,14 @@ async function handle(upd: any) {
   const lower = text.toLowerCase();
 
   if (/^\/help\b/.test(lower)) return say(chat, HELP);
-  if (/^\/(balance|bal|hisab)\b|^(balance|hisab|hisaab|kitna)$/.test(lower)) return showBalance(chat, c);
+  if (/^(undo|delete last|remove last|last (entry |wala )?(delete|hata\w*|undo)|undo karo|hatao)$/.test(lower)) text = '/undo';
+  if (/^\/undo\b/.test(text)) { /* handled below */ }
+  if (/^\/(balance|bal|hisab)\b|^(balance|hisab|hisaab|hisaab batao|kitna.*|mera hisab|my balance|who owes.*)$/.test(lower)) return showBalance(chat, c);
   if (/^\/list\b/.test(lower)) {
     const es = (await entriesOf(c.trip)).slice(0, 5), nm = (id: string) => c.members.find((x: any) => x.id === id)?.name || '?';
     return say(chat, es.length ? es.map((e: any) => `${CAT_EMOJI[e.category] || '🧾'} ${e.title} ${inr(e.amount)} · ${nm(e.paid_by)}${e.kind === 'refund' ? ' (refund)' : e.kind === 'settlement' ? ' (payment)' : ''}`).join('\n') : 'No entries yet.');
   }
-  if (/^\/undo\b/.test(lower)) {
+  if (/^\/undo\b/.test(text.toLowerCase())) {
     const es = (await entriesOf(c.trip)).filter((e: any) => e.created_by === c.user);
     if (!es.length) return say(chat, 'Nothing of yours to undo.');
     await rpc('bot_delete_entry', { p_user: c.user, p_id: es[0].id });
@@ -87,20 +89,23 @@ async function handle(upd: any) {
   const p = B.parseQuick(text, c.members, c.me.id);
   if (!(p.amount > 0)) return say(chat, 'I could not find an amount 🤔\nTry: Satkar paid 1200 dinner  /  Hamza ne 600 ka cab kiya');
   const nm = (id: string) => (id === c.me.id ? 'You' : c.members.find((x: any) => x.id === id)?.name || '?');
-  let title = p.title, splits: any[], line: string, payers: string[] = [p.paid_by];
+  let title = p.title, splits: any[] = [], line: string, pts: any[] = p.parts || [{ paid_by: p.paid_by, amount: p.amount }];
   if (p.kind === 'settlement') {
     if (!p.to) return say(chat, 'Who got the money? Try: maine Satkar ko 500 diye');
     splits = [{ member_id: p.to, share: p.amount }];
     title = 'Payment';
-    payers = [p.paid_by, ...(p.also || [])];
-    line = payers.map((x: string) => `💸 ${nm(x)} paid ${nm(p.to)} ${inr(p.amount)}${p.method ? ' (' + p.method + ')' : ''}`).join('\n');
+    pts = p.parts || [{ paid_by: p.paid_by, to: p.to, amount: p.amount }];
+    pts.forEach((x: any) => { x.splits = [{ member_id: x.to, share: x.amount }]; });
+    line = pts.map((x: any) => `💸 ${nm(x.paid_by)} paid ${nm(x.to)} ${inr(x.amount)}${p.method ? ' (' + p.method + ')' : ''}`).join('\n');
   } else {
-    splits = B.splitEqual(p.amount, p.among);
+    pts.forEach((x: any) => { x.splits = B.splitEqual(x.amount, p.among); });
     title = title || (p.category !== 'other' ? p.category[0].toUpperCase() + p.category.slice(1) : p.kind === 'refund' ? 'Refund' : 'Expense');
     const names = p.among.length === c.members.length ? 'everyone' : p.among.map(nm).join(', ');
-    line = `${CAT_EMOJI[p.category] || '🧾'} ${title}\n${p.kind === 'refund' ? '↩️ Refund of ' : ''}${inr(p.amount)} ${p.kind === 'refund' ? 'received by' : 'paid by'} ${nm(p.paid_by)}${p.method ? ' (' + p.method + ')' : ''}\nSplit equally: ${names} (${inr(Math.floor(p.amount / p.among.length))} each)`;
+    const tot = pts.reduce((a: number, x: any) => a + x.amount, 0);
+    line = `${CAT_EMOJI[p.category] || '🧾'} ${title}\n${pts.map((x: any) => `${p.kind === 'refund' ? '↩️ Refund ' : ''}${inr(x.amount)} ${p.kind === 'refund' ? 'received by' : 'paid by'} ${nm(x.paid_by)}`).join('\n')}${p.method ? ' (' + p.method + ')' : ''}\nSplit equally: ${names} (${inr(Math.floor(tot / p.among.length))} each)${p.daysAgo ? '\nDate: ' + p.daysAgo + ' day(s) ago' : ''}`;
   }
-  const items = payers.map((who: string) => ({ kind: p.kind, title, category: p.category, amount: p.amount, paid_by: who, method: p.method || 'upi', splits, new_id: crypto.randomUUID() }));
+  const dt = p.daysAgo ? new Date(Date.now() - p.daysAgo * 864e5 + 19800000).toISOString().slice(0, 10) : null;
+  const items = pts.map((x: any) => ({ kind: p.kind, title, category: p.category, amount: x.amount, paid_by: x.paid_by, method: p.method || 'upi', splits: x.splits, date: dt, new_id: crypto.randomUUID() }));
   const payload = { trip: c.trip, items, chat };
   const [row] = await db('telegram_pending', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tg_user: from, payload }) });
   return say(chat, `${line}\n\nSave this?`, { reply_markup: { inline_keyboard: [[{ text: '✅ Save', callback_data: 'ok:' + row.id }, { text: '❌ Cancel', callback_data: 'no:' + row.id }]] } });
@@ -131,7 +136,7 @@ async function onButton(q: any) {
   const p = rows[0].payload;
   try {
     let eid = '';
-    for (const it of p.items) eid = await rpc('bot_save_entry', { p_user: c.user, p_trip: p.trip, p_kind: it.kind, p_title: it.title, p_category: it.category, p_amount: it.amount, p_paid_by: it.paid_by, p_method: it.method, p_note: 'via Telegram', p_date: null, p_splits: it.splits, p_new_id: it.new_id });
+    for (const it of p.items) eid = await rpc('bot_save_entry', { p_user: c.user, p_trip: p.trip, p_kind: it.kind, p_title: it.title, p_category: it.category, p_amount: it.amount, p_paid_by: it.paid_by, p_method: it.method, p_note: 'via Telegram', p_date: it.date || null, p_splits: it.splits, p_new_id: it.new_id });
     const es = await entriesOf(c.trip), v = (((globalThis as any).Balance.computeNet(es))[c.me.id]) || 0;
     const one = p.items.length === 1;
     return edit(`Saved ✅  ${one ? p.items[0].title + ' ' + inr(p.items[0].amount) : p.items.length + ' payments'}\nYour balance: ${v > 0 ? 'you get ' + inr(v) : v < 0 ? 'you owe ' + inr(-v) : 'settled'}${one ? '' : '\n(/undo removes the last one)'}`, one ? { reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: 'undo:' + eid }]] } } : {});

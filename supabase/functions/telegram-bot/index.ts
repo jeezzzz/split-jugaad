@@ -441,6 +441,7 @@ I show what I understood, you tap Save, Edit or Cancel. In a group I only read c
 /backup   send me a CSV of the whole trip now
 /notify on|off   pings when an entry involves you (default on)
 /daily on|off    a short summary every night at 9 pm (default off)
+/items    split a bill by what each person ate
 /app      open the app
 /help     this message`;
 
@@ -479,6 +480,8 @@ async function handle(upd: any) {
   if (!c.trip || !c.me) return say(chat, 'Join a trip in the app first.');
   const lower = text.toLowerCase();
 
+  const im = /^\/items(?:@\w+)?\s*([\s\S]*)$/i.exec(String(msg.text).trim());
+  if (im) return startItems(chat, from, c, im[1]);
   if (/^\/help\b/.test(lower)) return say(chat, HELP);
   const pref = /^\/(notify|daily)(?:\s+(on|off))?\s*$/.exec(lower);
   if (pref) {
@@ -555,6 +558,57 @@ function previewText(c: any, p: any) {
   const names = ids.length === c.members.filter((m: any) => !m.kitty).length ? 'everyone' : ids.map(nm).join(', ');
   return `${CAT_EMOJI[p.category] || '🧾'} ${one.title}\n${it.map((x: any) => `${p.kind === 'refund' ? '↩️ Refund ' : ''}${inr(x.amount)} ${p.kind === 'refund' ? 'received by' : 'paid by'} ${nm(x.paid_by)}`).join('\n')}${meth}\nSplit equally: ${names} (${inr(Math.floor(tot / ids.length))} each)${p.daysAgo ? '\nDate: ' + p.daysAgo + ' day(s) ago' : ''}`;
 }
+// ---------- /items: split one bill by what each person ate ----------
+const rows3 = (btns: any[]) => { const r: any[] = []; for (let i = 0; i < btns.length; i += 3) r.push(btns.slice(i, i + 3)); return r; };
+function parseItems(raw: string, members: any[]) {
+  let t = raw.replace(/₹/g, ' ').replace(/\b(rs|rupees|inr)\b\.?/gi, ' ');
+  let payer: string | null = null;
+  for (const m of members.filter((x: any) => !x.kitty)) {
+    const f = m.name.toLowerCase().split(/\s+/)[0];
+    const re = new RegExp('\\b(?:paid\\s+by\\s+' + f + '|' + f + '\\s+(?:paid|ne\\s+diye|ne))\\b', 'i');
+    if (re.test(t)) { payer = m.id; t = t.replace(re, ' '); break; }
+  }
+  const lines: any[] = []; let extra = 0, total = 0;
+  for (const part of t.split(/[,;\n]+/)) {
+    const m = /^\s*(.*?)[\s:=\-]*(\d+(?:\.\d+)?)\s*$/.exec(part);
+    if (!m) continue;
+    const name = m[1].trim().replace(/\s+/g, ' '), amt = Math.round(parseFloat(m[2]) * 100);
+    if (!(amt > 0)) continue;
+    if (/^(tax|taxes|gst|tip|service|service charge|sc|cess|vat|packing|delivery|round ?off)$/i.test(name)) extra += amt;
+    else if (/^(total|bill|grand total)$/i.test(name)) total = amt;
+    else if (name) lines.push({ n: name.charAt(0).toUpperCase() + name.slice(1), a: amt });
+  }
+  const sum = lines.reduce((a, x) => a + x.a, 0);
+  if (total && total > sum + extra) extra = total - sum;
+  return { lines: lines.slice(0, 20), extra, payer };
+}
+function itemsSplit(B: any, who: any[], p: any) {
+  const all = who.map((m: any) => m.id), base: any = {};
+  all.forEach((i: string) => { base[i] = 0; });
+  p.lines.forEach((l: any, i: number) => { const ids = (p.claims[i] || []).length ? p.claims[i] : all; B.splitEqual(l.a, ids).forEach((s: any) => { base[s.member_id] += s.share; }); });
+  const shares: any = { ...base }, ids = all.filter((i: string) => base[i] > 0);
+  if (p.extra > 0 && ids.length) { const w = B.splitWeighted(p.extra, ids, base); if (w) w.forEach((s: any) => { shares[s.member_id] += s.share; }); }
+  return all.filter((i: string) => shares[i] > 0).map((i: string) => ({ member_id: i, share: shares[i] }));
+}
+function itemsView(c: any, p: any, id: string) {
+  const who = c.members.filter((m: any) => !m.kitty), nm = (mid: string) => who.find((m: any) => m.id === mid)?.name || '?';
+  const sum = p.lines.reduce((a: number, x: any) => a + x.a, 0);
+  const rows = p.lines.map((l: any, i: number) => { const cl = p.claims[i] || []; return (i + 1) + '. ' + l.n + ' ' + inr(l.a) + ' — ' + (cl.length ? cl.map(nm).join(', ') : 'everyone (nobody tapped yet)'); });
+  const hint = p.as ? 'Picking for ' + nm(p.as.m) + ' (tap the name again to go back to yourself).' : 'To pick for someone else, tap their name first.';
+  const text = '🧾 Split by items · paid by ' + nm(p.payer) + '\n' + rows.join('\n') + '\n' + (p.extra ? '+ ' + inr(p.extra) + ' tax/tip, shared in proportion\n' : '') + 'Total ' + inr(sum + p.extra) + '\n\nTap the items you had. ' + hint;
+  const chips = who.map((m: any, i: number) => ({ text: (p.as && p.as.m === m.id ? '👉 ' : '') + m.name.split(' ')[0], callback_data: 'as:' + id + ':' + i }));
+  const items = p.lines.map((l: any, i: number) => [{ text: (i + 1) + '. ' + l.n + ' ' + inr(l.a) + ((p.claims[i] || []).length ? ' · ' + p.claims[i].length : ''), callback_data: 'it:' + id + ':' + i }]);
+  return { text, kb: [...rows3(chips), ...items, [{ text: '✅ Done', callback_data: 'dn:' + id }, { text: '❌ Cancel', callback_data: 'cx:' + id }]] };
+}
+async function startItems(chat: number, from: number, c: any, body: string) {
+  const r = parseItems(body, c.members);
+  if (!r.lines.length) return say(chat, 'Split a bill by what each person ate 🍽️\nSend the items in one message:\n/items paneer 320, momos 180, thukpa 150, 4 chai 120, tax 50, paid by Satkar\nAdd "total 900" if the bill is more than the items: the rest is shared as tax/tip. Without "paid by", you are the payer.');
+  const payload = { kind: 'items', trip: c.trip, chat, lines: r.lines, extra: r.extra, payer: r.payer || c.me.id, claims: {} as any, as: null as any, title: 'Meal' };
+  const [row] = await db('telegram_pending', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tg_user: from, payload }) });
+  const v = itemsView(c, payload, row.id);
+  return say(chat, v.text, { reply_markup: { inline_keyboard: v.kb } });
+}
+
 function appLink(p: any) {
   if (!p || !p.items || !p.items.length) return APP;
   const one = p.items[0];
@@ -578,7 +632,7 @@ async function onButton(q: any) {
   const ack = tg('answerCallbackQuery', { callback_query_id: q.id }); // answer first so the spinner stops at once
   const toast = (_t = '') => ack;
   const edit = (text: string, extra: any = {}) => tg('editMessageText', { chat_id: chat, message_id: q.message.message_id, text, ...extra });
-  const pend = act === 'undo' ? Promise.resolve([]) : db(`telegram_pending?id=eq.${id}&tg_user=eq.${from}&select=payload`);
+  const pend = act === 'undo' ? Promise.resolve([]) : db(`telegram_pending?id=eq.${id}${['it', 'as', 'dn', 'cx'].includes(act) ? '' : '&tg_user=eq.' + from}&select=payload`);
   const c = await ctxFor(from);
   if (!c) return toast();
   if (act === 'undo') {
@@ -590,6 +644,27 @@ async function onButton(q: any) {
   if (!rows.length) return toast(); // stale or not yours: never overwrite the message
   const p = rows[0].payload, B = (globalThis as any).Balance;
   const people = c.members as any[];
+  if (['it', 'as', 'dn', 'cx'].includes(act)) {
+    const who = people.filter((m) => !m.kitty);
+    if (c.trip !== p.trip) return;
+    if (act === 'cx') { await db(`telegram_pending?id=eq.${id}`, { method: 'DELETE' }); return edit('Cancelled.'); }
+    if (act === 'dn') {
+      const sp = itemsSplit(B, who, p), tot = sp.reduce((a: number, x: any) => a + x.share, 0), nm = (mid: string) => who.find((m: any) => m.id === mid)?.name || '?';
+      await db(`telegram_pending?id=eq.${id}`, { method: 'DELETE' });
+      try {
+        const eid = await rpc('bot_save_entry', { p_user: c.user, p_trip: p.trip, p_kind: 'expense', p_title: p.title || 'Meal', p_category: 'food', p_amount: tot, p_paid_by: p.payer, p_method: 'upi', p_note: 'split by items via Telegram', p_date: null, p_splits: sp, p_new_id: crypto.randomUUID() });
+        return edit(`Saved ✅  ${p.title || 'Meal'} ${inr(tot)} paid by ${nm(p.payer)}\n${sp.map((x: any) => nm(x.member_id) + ' ' + inr(x.share)).join('\n')}`, { reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: 'undo:' + eid }], [{ text: '📱 Open app', url: APP }]] } });
+      } catch (e) { return edit('Could not save: ' + String((e as Error).message).slice(0, 200)); }
+    }
+    if (act === 'as') { const m = who[+arg]; p.as = p.as && p.as.by === from && p.as.m === m.id ? null : { by: from, m: m.id }; }
+    if (act === 'it') {
+      const target = p.as && p.as.by === from ? p.as.m : c.me.id, cl = p.claims[+arg] || [];
+      p.claims[+arg] = cl.includes(target) ? cl.filter((x: string) => x !== target) : [...cl, target];
+    }
+    await db(`telegram_pending?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ payload: p }) });
+    const v = itemsView(c, p, id);
+    return edit(v.text, { reply_markup: { inline_keyboard: v.kb } });
+  }
   const keep = async (text?: string, kb?: any) => { await db(`telegram_pending?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ payload: p }) }); return edit(text ?? `${previewText(c, p)}\n\nSave this?`, { reply_markup: kb ?? mainKb(id, p) }); };
   const expense = p.kind !== 'settlement';
 

@@ -1,0 +1,13 @@
+{
+  "name": "split-jugaad",
+  "version": "2.2.0",
+  "description": "Free trip expense splitter in rupees: offline-first PWA, Hinglish quick-add, Telegram bot. Supabase + GitHub Pages.",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node tests/balance.test.js && node tests/quick.test.js && node tests/hinglish.test.js",
+    "build:bot": "node tools/build-bot.js"
+  },
+  "repository": { "type": "git", "url": "git+https://github.com/jeezzzz/split-jugaad.git" },
+  "engines": { "node": ">=18" }
+}

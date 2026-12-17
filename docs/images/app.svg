@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" role="img" aria-label="Split Jugaad app: expense list, quick add and balances (demo data)">
+  <style>
+    text{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;fill:#e9e9f5}
+    .m{fill:#9a9ab8;font-size:15px}.b{font-weight:700}.h{font-size:22px;font-weight:800}
+    .pos{fill:#4fd18b}.neg{fill:#ff7a7a}
+    .card{fill:#1b1b2e;stroke:#2d2d48}
+  </style>
+  <rect width="1200" height="760" fill="#f3f1fc"/>
+  <text x="600" y="52" text-anchor="middle" font-size="26" font-weight="800" style="fill:#2b2260">Everything on one phone screen</text>
+  <text x="600" y="82" text-anchor="middle" font-size="16" style="fill:#6b6590">Demo data. Three screens: expenses, quick add, who pays whom.</text>
+
+  <!-- phone 1: expenses -->
+  <g transform="translate(60 110)">
+    <rect width="320" height="610" rx="36" fill="#0d0d18"/>
+    <rect x="10" y="10" width="300" height="590" rx="28" fill="#12121f"/>
+    <rect x="10" y="10" width="300" height="56" rx="28" fill="#5b3fd6"/><rect x="10" y="40" width="300" height="26" fill="#5b3fd6"/>
+    <text x="30" y="46" class="b" style="fill:#fff;font-size:18px">Goa weekend</text>
+    <rect x="24" y="80" width="272" height="64" rx="14" class="card"/>
+    <text x="40" y="104" class="m">Your balance</text><text x="40" y="130" class="h neg">You owe ₹1,240</text>
+    <rect x="24" y="156" width="272" height="36" rx="10" fill="#1b1b2e"/>
+    <rect x="28" y="160" width="66" height="28" rx="8" fill="#34345a"/>
+    <text x="61" y="179" text-anchor="middle" font-size="12" class="b">Expenses</text><text x="134" y="179" text-anchor="middle" font-size="12" class="m">Balances</text><text x="203" y="179" text-anchor="middle" font-size="12" class="m">Summary</text><text x="266" y="179" text-anchor="middle" font-size="12" class="m">People</text>
+    <rect x="24" y="204" width="272" height="34" rx="10" fill="#1b1b2e" stroke="#2d2d48"/><text x="38" y="226" class="m" font-size="13">Search title, notes, ₹ amount (&gt;500)…</text>
+    <text x="26" y="266" class="m" font-size="12">Sat, 12 Dec</text><text x="296" y="266" text-anchor="end" class="m" font-size="12">₹4,300</text>
+    <g font-size="15">
+      <rect x="24" y="276" width="272" height="62" rx="12" class="card"/><text x="40" y="302" class="b">Beach shack dinner</text><text x="40" y="323" class="m" font-size="12">Asha paid · UPI</text><text x="280" y="302" text-anchor="end" class="b">₹2,400</text><text x="280" y="323" text-anchor="end" class="neg" font-size="12">you borrowed ₹480</text>
+      <rect x="24" y="346" width="272" height="62" rx="12" class="card"/><text x="40" y="372" class="b">Scooter rental</text><text x="40" y="393" class="m" font-size="12">You paid · cash</text><text x="280" y="372" text-anchor="end" class="b">₹1,200</text><text x="280" y="393" text-anchor="end" class="pos" font-size="12">you lent ₹960</text>
+      <rect x="24" y="416" width="272" height="62" rx="12" class="card"/><text x="40" y="442" class="b">Chai × 4</text><text x="40" y="463" class="m" font-size="12">Ravi paid · cash</text><text x="280" y="442" text-anchor="end" class="b">₹120</text><text x="280" y="463" text-anchor="end" class="neg" font-size="12">you borrowed ₹30</text>
+      <rect x="24" y="486" width="272" height="62" rx="12" class="card"/><text x="40" y="512" class="b">Payment</text><text x="40" y="533" class="m" font-size="12">Ravi paid you · UPI</text><text x="280" y="512" text-anchor="end" class="b">₹600</text><text x="280" y="533" text-anchor="end" class="pos" font-size="12">you received ₹600</text>
+    </g>
+    <rect x="86" y="552" width="148" height="40" rx="20" fill="#6a4de0"/><text x="160" y="578" text-anchor="middle" class="b" style="fill:#fff" font-size="15">+ Add a split</text>
+  </g>
+
+  <!-- phone 2: quick add -->
+  <g transform="translate(440 110)">
+    <rect width="320" height="610" rx="36" fill="#0d0d18"/>
+    <rect x="10" y="10" width="300" height="590" rx="28" fill="#12121f"/>
+    <rect x="10" y="10" width="300" height="590" rx="28" fill="#000" fill-opacity="0.35"/>
+    <rect x="10" y="92" width="300" height="508" rx="28" fill="#1b1b2e"/>
+    <text x="30" y="128" class="b" font-size="19">Add expense</text>
+    <rect x="24" y="142" width="272" height="94" rx="12" fill="#12121f" stroke="#2d2d48"/>
+    <text x="38" y="164" class="m" font-size="12">✨ Quick add: type it like a message</text>
+    <rect x="36" y="174" width="196" height="38" rx="9" fill="#0d0d18" stroke="#34345a"/><text x="46" y="198" font-size="13">Asha ne 2400 dinner, Ravi bina</text>
+    <rect x="240" y="174" width="44" height="38" rx="9" fill="#6a4de0"/><text x="262" y="198" text-anchor="middle" class="b" style="fill:#fff" font-size="13">Fill</text>
+    <text x="38" y="228" class="m" font-size="11">4 chai at 30 · 1000 + 10% tip · Ravi 70%</text>
+    <rect x="24" y="248" width="272" height="42" rx="10" fill="#0d0d18" stroke="#2d2d48"/><text x="38" y="274" font-size="15" class="b">₹ 2400</text>
+    <rect x="24" y="298" width="272" height="42" rx="10" fill="#0d0d18" stroke="#2d2d48"/><text x="38" y="324" font-size="15">Dinner</text>
+    <text x="26" y="364" class="m" font-size="12">Paid by</text><rect x="24" y="372" width="272" height="38" rx="10" fill="#0d0d18" stroke="#2d2d48"/><text x="38" y="396" font-size="14">Asha</text>
+    <text x="26" y="432" class="m" font-size="12">Split between</text>
+    <g font-size="13">
+      <rect x="24" y="440" width="84" height="30" rx="15" fill="#34345a"/><text x="66" y="460" text-anchor="middle">Asha</text>
+      <rect x="116" y="440" width="84" height="30" rx="15" fill="#34345a"/><text x="158" y="460" text-anchor="middle">You</text>
+      <rect x="208" y="440" width="84" height="30" rx="15" fill="#34345a"/><text x="250" y="460" text-anchor="middle">Meera</text>
+      <rect x="24" y="478" width="84" height="30" rx="15" fill="none" stroke="#34345a"/><text x="66" y="498" text-anchor="middle" class="m">Ravi</text>
+    </g>
+    <text x="26" y="534" class="pos" font-size="13">✓ 3 people · ₹800 each</text>
+    <rect x="24" y="546" width="272" height="42" rx="12" fill="#6a4de0"/><text x="160" y="572" text-anchor="middle" class="b" style="fill:#fff" font-size="16">Save</text>
+  </g>
+
+  <!-- phone 3: balances -->
+  <g transform="translate(820 110)">
+    <rect width="320" height="610" rx="36" fill="#0d0d18"/>
+    <rect x="10" y="10" width="300" height="590" rx="28" fill="#12121f"/>
+    <rect x="10" y="10" width="300" height="56" rx="28" fill="#5b3fd6"/><rect x="10" y="40" width="300" height="26" fill="#5b3fd6"/>
+    <text x="30" y="46" class="b" style="fill:#fff;font-size:18px">Goa weekend</text>
+    <text x="26" y="98" class="b" font-size="17">Who pays whom</text>
+    <text x="26" y="118" class="m" font-size="12">Fewest payments to settle everything</text>
+    <rect x="24" y="130" width="272" height="86" rx="12" class="card"/>
+    <text x="40" y="158" class="b" font-size="15">You → Asha</text><text x="280" y="158" text-anchor="end" class="b neg" font-size="17">₹1,240</text>
+    <rect x="40" y="172" width="116" height="32" rx="16" fill="#6a4de0"/><text x="98" y="193" text-anchor="middle" class="b" style="fill:#fff" font-size="13">Pay with UPI</text>
+    <rect x="164" y="172" width="116" height="32" rx="16" fill="none" stroke="#4a4a78"/><text x="222" y="193" text-anchor="middle" font-size="13">Mark as paid</text>
+    <rect x="24" y="226" width="272" height="56" rx="12" class="card"/>
+    <text x="40" y="260" class="b" font-size="15">Meera → Ravi</text><text x="280" y="260" text-anchor="end" class="b" font-size="17">₹310</text>
+    <text x="26" y="320" class="b" font-size="17">Everyone</text>
+    <g font-size="14">
+      <rect x="24" y="332" width="272" height="44" rx="10" class="card"/><text x="40" y="360">Asha</text><text x="280" y="360" text-anchor="end" class="pos b">gets ₹1,530</text>
+      <rect x="24" y="384" width="272" height="44" rx="10" class="card"/><text x="40" y="412">Ravi</text><text x="280" y="412" text-anchor="end" class="pos b">gets ₹180</text>
+      <rect x="24" y="436" width="272" height="44" rx="10" class="card"/><text x="40" y="464">Meera</text><text x="280" y="464" text-anchor="end" class="neg b">owes ₹470</text>
+      <rect x="24" y="488" width="272" height="44" rx="10" class="card"/><text x="40" y="516">You</text><text x="280" y="516" text-anchor="end" class="neg b">owe ₹1,240</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" role="img" aria-label="Architecture: phone PWA and Telegram bot talk to Supabase; money maths is shared">
+  <style>
+    text{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;fill:#22204a}
+    .box{fill:#fff;stroke:#b9b1ef;stroke-width:2}
+    .t{font-size:20px;font-weight:800}.s{font-size:14px;fill:#5a5880}
+    .ln{stroke:#6a4de0;stroke-width:2.5;fill:none;marker-end:url(#a)}
+    .dash{stroke:#9aa0c8;stroke-width:2;fill:none;stroke-dasharray:6 6}
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#6a4de0"/></marker></defs>
+  <rect width="1200" height="520" fill="#f6f4ff"/>
+  <text x="600" y="48" text-anchor="middle" style="font-size:26px;font-weight:800">How the pieces fit (all on free tiers)</text>
+
+  <rect x="50" y="110" width="270" height="130" rx="18" class="box"/>
+  <text x="70" y="146" class="t">Phone PWA</text><text x="70" y="172" class="s">app.js · index.html · sw.js</text><text x="70" y="194" class="s">Offline queue, cache-first</text><text x="70" y="216" class="s">GitHub Pages hosts it</text>
+
+  <rect x="50" y="300" width="270" height="130" rx="18" class="box"/>
+  <text x="70" y="336" class="t">Telegram</text><text x="70" y="362" class="s">Group or DM with the bot</text><text x="70" y="384" class="s">/add /items /settle /summary…</text><text x="70" y="406" class="s">Buttons: Save, Edit, Cancel</text>
+
+  <rect x="470" y="300" width="290" height="130" rx="18" class="box"/>
+  <text x="490" y="336" class="t">Edge Function</text><text x="490" y="362" class="s">bot.ts (webhook, secret header)</text><text x="490" y="384" class="s">Parser + money maths bundled in</text><text x="490" y="406" class="s">Supabase Edge Functions</text>
+
+  <rect x="470" y="110" width="290" height="130" rx="18" class="box"/>
+  <text x="490" y="146" class="t">Supabase</text><text x="490" y="172" class="s">Postgres + email/password auth</text><text x="490" y="194" class="s">RLS: read-only for users</text><text x="490" y="216" class="s">Writes only via SECURITY DEFINER RPCs</text>
+
+  <rect x="880" y="200" width="270" height="140" rx="18" class="box"/>
+  <text x="900" y="236" class="t">balance.js</text><text x="900" y="262" class="s">Integer paise, no rounding loss</text><text x="900" y="284" class="s">Splits, simplify, parseQuick</text><text x="900" y="306" class="s">One file, used by app AND bot</text>
+
+  <path class="ln" d="M320 175 H470"/><text x="395" y="165" text-anchor="middle" class="s">supabase-js</text>
+  <path class="ln" d="M320 365 H340 V340 H350" style="display:none"/>
+  <path class="ln" d="M320 365 H470"/><text x="395" y="355" text-anchor="middle" class="s">webhook</text>
+  <path class="ln" d="M615 300 V240"/><text x="690" y="276" class="s">RPC (service role)</text>
+  <path class="dash" d="M880 250 H790 V175 H760"/>
+  <path class="dash" d="M880 300 H790 V365 H760"/>
+  <text x="1015" y="372" text-anchor="middle" class="s">same maths in both places,</text><text x="1015" y="392" text-anchor="middle" class="s">so the bot and app always agree</text>
+</svg>

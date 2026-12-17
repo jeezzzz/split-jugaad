@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" role="img" aria-label="Telegram bot: type an expense, confirm the preview, settle up with one tap (demo data)">
+  <style>
+    text{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;fill:#1c1c28}
+    .me{fill:#d6f5c7}.bot{fill:#fff}.kb{fill:#e9eefb;stroke:#c3cff0}
+    .m{fill:#707084;font-size:12px}.b{font-weight:700}
+  </style>
+  <rect width="1200" height="700" fill="#e7ebf6"/>
+  <text x="600" y="50" text-anchor="middle" font-size="26" font-weight="800" style="fill:#1f2a5c">Talk to it like a friend, not a form</text>
+  <text x="600" y="80" text-anchor="middle" font-size="16" style="fill:#59608a">Demo data. It shows what it understood and you tap Save. If a name is unclear, it asks instead of guessing.</text>
+
+  <!-- chat 1 -->
+  <g transform="translate(50 110)">
+    <rect width="330" height="560" rx="26" fill="#f5f7fb" stroke="#c7cde0"/>
+    <rect width="330" height="46" rx="26" fill="#3b82d6"/><rect y="24" width="330" height="22" fill="#3b82d6"/>
+    <text x="165" y="30" text-anchor="middle" class="b" style="fill:#fff" font-size="16">Split Jugaad</text>
+    <rect x="96" y="64" width="222" height="40" rx="14" class="me"/><text x="108" y="89" font-size="14">Asha ne 2400 dinner, Ravi bina</text>
+    <rect x="12" y="118" width="290" height="162" rx="14" class="bot"/>
+    <text x="26" y="144" class="b" font-size="15">🍜 Dinner</text>
+    <text x="26" y="166" font-size="13">₹2,400 paid by Asha</text>
+    <text x="26" y="186" font-size="13">Split equally: Asha, You, Meera</text>
+    <text x="26" y="206" class="m">(₹800 each)</text>
+    <text x="26" y="232" font-size="12" style="fill:#555">Save this? Reply to fix: "actually 2600"</text>
+    <rect x="22" y="242" width="80" height="28" rx="8" class="kb"/><text x="62" y="261" text-anchor="middle" font-size="12">✅ Save</text>
+    <rect x="108" y="242" width="80" height="28" rx="8" class="kb"/><text x="148" y="261" text-anchor="middle" font-size="12">✏️ Edit</text>
+    <rect x="194" y="242" width="84" height="28" rx="8" class="kb"/><text x="236" y="261" text-anchor="middle" font-size="12">❌ Cancel</text>
+    <rect x="96" y="300" width="130" height="34" rx="14" class="me"/><text x="108" y="322" font-size="14">make it cash</text>
+    <rect x="12" y="348" width="290" height="44" rx="14" class="bot"/><text x="26" y="368" font-size="13">Updated: paid by cash 💵</text><text x="26" y="384" class="m">Tap Save when ready</text>
+    <rect x="96" y="412" width="208" height="34" rx="14" class="me"/><text x="108" y="434" font-size="14">4 chai at 30, cab 600 last night</text>
+    <rect x="12" y="460" width="290" height="80" rx="14" class="bot"/>
+    <text x="26" y="484" class="b" font-size="14">2 entries</text><text x="26" y="504" font-size="13">☕ Chai ₹120  ·  🚕 Cab ₹600 (yesterday)</text>
+    <rect x="22" y="512" width="120" height="22" rx="8" class="kb"/><text x="82" y="528" text-anchor="middle" font-size="12">✅ Save all</text>
+  </g>
+
+  <!-- chat 2: doubt -->
+  <g transform="translate(435 110)">
+    <rect width="330" height="560" rx="26" fill="#f5f7fb" stroke="#c7cde0"/>
+    <rect width="330" height="46" rx="26" fill="#3b82d6"/><rect y="24" width="330" height="22" fill="#3b82d6"/>
+    <text x="165" y="30" text-anchor="middle" class="b" style="fill:#fff" font-size="16">Split Jugaad</text>
+    <rect x="86" y="64" width="232" height="36" rx="14" class="me"/><text x="98" y="87" font-size="14">paaji paid 1200 petrol</text>
+    <rect x="12" y="112" width="290" height="96" rx="14" class="bot"/>
+    <text x="26" y="136" class="b" font-size="15">⛽ Petrol</text><text x="26" y="158" font-size="13">₹1,200 paid by Asha</text><text x="26" y="178" class="m">"paaji" is Asha's nickname. No question needed.</text>
+    <rect x="96" y="226" width="222" height="36" rx="14" class="me"/><text x="108" y="249" font-size="14">prateek paid 500 chai</text>
+    <rect x="12" y="274" width="290" height="104" rx="14" class="bot"/>
+    <text x="26" y="300" class="b" font-size="15">Who is “prateek”? 🤔</text>
+    <rect x="22" y="316" width="100" height="30" rx="8" class="kb"/><text x="72" y="336" text-anchor="middle" font-size="13">Pratyush</text>
+    <rect x="130" y="316" width="100" height="30" rx="8" class="kb"/><text x="180" y="336" text-anchor="middle" font-size="13">Ignore it</text>
+    <text x="26" y="368" class="m">Clear typos like "satkr" are fixed silently.</text>
+    <rect x="86" y="398" width="232" height="36" rx="14" class="me"/><text x="98" y="421" font-size="14">/nick ravi ravu, rav</text>
+    <rect x="12" y="446" width="290" height="40" rx="14" class="bot"/><text x="26" y="471" font-size="13">Got it ✅ Ravi is also: ravu, rav</text>
+  </g>
+
+  <!-- chat 3: settle -->
+  <g transform="translate(820 110)">
+    <rect width="330" height="560" rx="26" fill="#f5f7fb" stroke="#c7cde0"/>
+    <rect width="330" height="46" rx="26" fill="#3b82d6"/><rect y="24" width="330" height="22" fill="#3b82d6"/>
+    <text x="165" y="30" text-anchor="middle" class="b" style="fill:#fff" font-size="16">Split Jugaad</text>
+    <rect x="236" y="64" width="82" height="34" rx="14" class="me"/><text x="248" y="86" font-size="14">/settle</text>
+    <rect x="12" y="110" width="302" height="236" rx="14" class="bot"/>
+    <text x="26" y="136" class="b" font-size="15">Goa weekend: settle up</text>
+    <text x="26" y="162" font-size="13">You → Asha  ₹1,240</text><text x="26" y="180" class="m">UPI: asha@okhdfcbank</text>
+    <rect x="22" y="190" width="150" height="28" rx="8" class="kb"/><text x="97" y="209" text-anchor="middle" font-size="12">✅ Paid Asha ₹1,240</text>
+    <text x="26" y="244" font-size="13">Meera → Ravi  ₹310</text><text x="26" y="262" class="m">UPI: ravi@ybl</text>
+    <rect x="22" y="272" width="150" height="28" rx="8" class="kb"/><text x="97" y="291" text-anchor="middle" font-size="12">✅ Paid Ravi ₹310</text>
+    <text x="26" y="326" class="m">Tap a button once the money has moved.</text>
+    <rect x="12" y="364" width="302" height="62" rx="14" class="bot"/>
+    <text x="26" y="388" class="b" font-size="14">Saved ✅  You paid Asha ₹1,240</text>
+    <rect x="22" y="398" width="70" height="22" rx="8" class="kb"/><text x="57" y="413" text-anchor="middle" font-size="12">↩️ Undo</text>
+    <rect x="236" y="444" width="82" height="34" rx="14" class="me"/><text x="248" y="466" font-size="14">/summary</text>
+    <rect x="12" y="490" width="302" height="56" rx="14" class="bot"/><text x="26" y="512" font-size="13">Spent ₹8,640 · Food 54% · Stay 28%</text><text x="26" y="532" class="m">Asha paid the most (₹4,100)</text>
+  </g>
+</svg>

@@ -1,4 +1,4 @@
-const B = require('./balance.js');
+const B = require('../balance.js');
 const M = ['Ajeesh','Satkar','Pratyush','Aditya','Hamza'].map((n) => ({ id: n[0] + n[1], name: n }));
 const MK = M.concat([{ id: 'Ki', name: 'Kitty', kitty: true }]);
 const me = 'Aj';

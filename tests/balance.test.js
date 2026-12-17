@@ -1,6 +1,6 @@
-// Run: node balance.test.js
+// Run: node tests/balance.test.js
 const assert = require('assert');
-const B = require('./balance.js');
+const B = require('../balance.js');
 let n = 0; const t = (name, fn) => { fn(); n++; };
 
 const ids = ['a', 'b', 'c', 'd', 'e'];

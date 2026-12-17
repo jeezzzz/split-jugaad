@@ -455,10 +455,15 @@ async function onButton(q: any) {
   const [act, id, arg] = String(q.data || '').split(':'), from = q.from.id, chat = q.message?.chat?.id;
   const ack = tg('answerCallbackQuery', { callback_query_id: q.id }); // answer first so the spinner stops at once
   const toast = (_t = '') => ack;
-  const edit = (text: string, extra: any = {}) => tg('editMessageText', { chat_id: chat, message_id: q.message.message_id, text, ...extra });
+  if (act === 'noop') return ack;
+  // Instant visual feedback: swap the keyboard for a "working" button right away, while the real work runs.
+  const origKb = q.message?.reply_markup;
+  const working = (act === 'undo' || act === 'sr' || !origKb) ? Promise.resolve() : tg('editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text: act === 'ok' ? '⏳ Saving…' : '⏳ One sec…', callback_data: 'noop' }]] } }).catch(() => {});
+  const restore = async () => { await working; if (origKb) await tg('editMessageReplyMarkup', { chat_id: chat, message_id: q.message.message_id, reply_markup: origKb }).catch(() => {}); };
+  const edit = async (text: string, extra: any = {}) => { await working; return tg('editMessageText', { chat_id: chat, message_id: q.message.message_id, text, ...extra }); };
   const pend = act === 'undo' || act === 'sr' ? Promise.resolve([]) : db(`telegram_pending?id=eq.${id}${['it', 'as', 'dn', 'cx'].includes(act) ? '' : '&tg_user=eq.' + from}&select=payload`);
   const c = await ctxFor(from);
-  if (!c) return toast();
+  if (!c) { await restore(); return toast(); }
   if (act === 'undo') {
     await toast();
     await rpc('bot_delete_entry', { p_user: c.user, p_id: id });
@@ -476,7 +481,7 @@ async function onButton(q: any) {
     } catch (e) { return say(chat, 'Could not save: ' + String((e as Error).message).slice(0, 200)); }
   }
   const rows = await pend;
-  if (!rows.length) return toast(); // stale or not yours: never overwrite the message
+  if (!rows.length) { await restore(); return toast(); } // stale or not yours: never overwrite the message
   const p = rows[0].payload, B = (globalThis as any).Balance;
   if (act === 'nm') {
     await db(`telegram_pending?id=eq.${id}`, { method: 'DELETE' });
@@ -489,7 +494,7 @@ async function onButton(q: any) {
   const people = c.members as any[];
   if (['it', 'as', 'dn', 'cx'].includes(act)) {
     const who = people.filter((m) => !m.kitty);
-    if (c.trip !== p.trip) return;
+    if (c.trip !== p.trip) { await restore(); return; }
     if (act === 'cx') { await db(`telegram_pending?id=eq.${id}`, { method: 'DELETE' }); return edit('Cancelled.'); }
     if (act === 'dn') {
       const sp = itemsSplit(B, who, p), tot = sp.reduce((a: number, x: any) => a + x.share, 0), nm = (mid: string) => who.find((m: any) => m.id === mid)?.name || '?';
@@ -538,7 +543,7 @@ async function onButton(q: any) {
     return edit(`Tap to include or leave out. Split equally between ${cur.length}:`, { reply_markup: { inline_keyboard: [...rows2(who.map((m, i) => ({ text: (cur.includes(m.id) ? '✅ ' : '⬜ ') + (m.id === c.me.id ? 'Me' : m.name), callback_data: `st:${id}:${i}` }))), [{ text: '✔️ Done', callback_data: 'bk:' + id }]] } });
   }
   // ok / no
-  if (act !== 'ok' && act !== 'no') return toast();
+  if (act !== 'ok' && act !== 'no') { await restore(); return toast(); }
   await toast();
   await db(`telegram_pending?id=eq.${id}`, { method: 'DELETE' });
   if (act === 'no') return edit('Cancelled.');

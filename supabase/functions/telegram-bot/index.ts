@@ -535,7 +535,7 @@ async function handle(upd: any) {
   }
   const dt = p.daysAgo ? new Date(Date.now() - p.daysAgo * 864e5 + 19800000).toISOString().slice(0, 10) : null;
   const items = pts.map((x: any) => ({ kind: p.kind, title, category: p.category, amount: x.amount, paid_by: x.paid_by, method: p.method || 'upi', splits: x.splits, date: dt, new_id: crypto.randomUUID() }));
-  const payload: any = { trip: c.trip, items, chat, kind: p.kind, category: p.category, mshow: !!p.method, daysAgo: p.daysAgo || 0 };
+  const payload: any = { trip: c.trip, items, chat, kind: p.kind, category: p.category, mshow: !!p.method, daysAgo: p.daysAgo || 0, text };
   // duplicate guard: same amount, payer and title saved in the last 10 minutes
   let warn = '';
   try {
@@ -543,7 +543,7 @@ async function handle(upd: any) {
     if (recent) warn = '\n\n⚠️ Looks the same as one saved a few minutes ago. Cancel if it is a repeat.';
   } catch (_) { /* ignore */ }
   const [row] = await db('telegram_pending', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tg_user: from, payload }) });
-  return say(chat, `${previewText(c, payload)}${warn}\n\nSave this?`, { reply_markup: mainKb(row.id) });
+  return say(chat, `${previewText(c, payload)}${warn}\n\nSave this?`, { reply_markup: mainKb(row.id, payload) });
 }
 
 const APP = 'https://jeezzzz.github.io/split-jugaad/';
@@ -555,7 +555,14 @@ function previewText(c: any, p: any) {
   const names = ids.length === c.members.filter((m: any) => !m.kitty).length ? 'everyone' : ids.map(nm).join(', ');
   return `${CAT_EMOJI[p.category] || '🧾'} ${one.title}\n${it.map((x: any) => `${p.kind === 'refund' ? '↩️ Refund ' : ''}${inr(x.amount)} ${p.kind === 'refund' ? 'received by' : 'paid by'} ${nm(x.paid_by)}`).join('\n')}${meth}\nSplit equally: ${names} (${inr(Math.floor(tot / ids.length))} each)${p.daysAgo ? '\nDate: ' + p.daysAgo + ' day(s) ago' : ''}`;
 }
-const mainKb = (id: string) => ({ inline_keyboard: [[{ text: '✅ Save', callback_data: 'ok:' + id }, { text: '✏️ Edit', callback_data: 'ed:' + id }, { text: '❌ Cancel', callback_data: 'no:' + id }], [{ text: '📱 Open app', url: APP }]] });
+function appLink(p: any) {
+  if (!p || !p.items || !p.items.length) return APP;
+  const one = p.items[0];
+  const d: any = p.items.length > 1 ? { tr: p.trip, q: p.text } : { tr: p.trip, k: p.kind, a: one.amount, t: one.title, c: one.category, m: one.method, p: one.paid_by, s: one.splits.map((x: any) => x.member_id), to: p.kind === 'settlement' ? one.splits[0].member_id : undefined, d: one.date || undefined };
+  const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return APP + '?add=' + b64;
+}
+const mainKb = (id: string, p?: any) => ({ inline_keyboard: [[{ text: '✅ Save', callback_data: 'ok:' + id }, { text: '✏️ Edit', callback_data: 'ed:' + id }, { text: '❌ Cancel', callback_data: 'no:' + id }], [{ text: '📱 Open in app', url: appLink(p) }]] });
 const rows2 = (btns: any[]) => { const r: any[] = []; for (let i = 0; i < btns.length; i += 2) r.push(btns.slice(i, i + 2)); return r; };
 
 async function showBalance(chat: number, c: any) {
@@ -583,7 +590,7 @@ async function onButton(q: any) {
   if (!rows.length) return toast(); // stale or not yours: never overwrite the message
   const p = rows[0].payload, B = (globalThis as any).Balance;
   const people = c.members as any[];
-  const keep = async (text?: string, kb?: any) => { await db(`telegram_pending?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ payload: p }) }); return edit(text ?? `${previewText(c, p)}\n\nSave this?`, { reply_markup: kb ?? mainKb(id) }); };
+  const keep = async (text?: string, kb?: any) => { await db(`telegram_pending?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ payload: p }) }); return edit(text ?? `${previewText(c, p)}\n\nSave this?`, { reply_markup: kb ?? mainKb(id, p) }); };
   const expense = p.kind !== 'settlement';
 
   if (act === 'ed') {

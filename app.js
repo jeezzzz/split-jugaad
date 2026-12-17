@@ -239,6 +239,10 @@ async function boot() {
     sessionStorage.setItem('sj_join', p.get('join').toUpperCase());
     history.replaceState({ v: 'root' }, '', location.pathname);
   }
+  if (p.get('add')) { // "Open app" button from the Telegram bot: an entry to prefill
+    sessionStorage.setItem('sj_add', p.get('add'));
+    history.replaceState({ v: 'root' }, '', location.pathname);
+  }
   let session = null;
   try { session = (await sb.auth.getSession()).data.session; } catch { /* offline */ }
   S.user = session ? session.user : null;
@@ -260,6 +264,21 @@ function afterLogin() {
   flush();
   const j = sessionStorage.getItem('sj_join');
   if (j) { sessionStorage.removeItem('sj_join'); setTimeout(() => joinFlow(j).catch((e) => toast(errMsg(e), true)), 300); }
+  const ad = sessionStorage.getItem('sj_add');
+  if (ad) { sessionStorage.removeItem('sj_add'); setTimeout(() => addFromBot(ad).catch((e) => toast(errMsg(e), true)), 300); }
+}
+
+// Link from the bot: ?add=<base64url JSON> {tr trip, k kind, a paise, t title, c category, m method, p payer, s split ids, to, d date, q text}
+async function addFromBot(raw) {
+  let d;
+  try { d = JSON.parse(decodeURIComponent(escape(atob(raw.replace(/-/g, '+').replace(/_/g, '/'))))); } catch { toast('That link is broken', true); return; }
+  if (!d || !d.tr) return;
+  await openTrip(d.tr);
+  if (!S.trip || S.trip.id !== d.tr) { toast('That entry belongs to another trip', true); return; }
+  if (d.q) return entryForm(null, { qa: d.q });
+  const ok = new Set(S.members.map((m) => m.id));
+  const splits = d.k === 'settlement' ? [{ member_id: d.to, share: d.a }] : Balance.splitEqual(d.a, ((d.s || []).filter((i) => ok.has(i)).length ? d.s.filter((i) => ok.has(i)) : people().map((m) => m.id)));
+  entryForm({ kind: d.k, amount: d.a, title: d.t, category: d.c, method: d.m, paid_by: ok.has(d.p) ? d.p : null, entry_date: d.d || undefined, splits }, { prefill: true });
 }
 
 function authView(mode = 'in') {
@@ -1110,6 +1129,7 @@ function entryForm(e, opts = {}) {
   }
 
   draw();
+  if (opts.qa) { f.qa = opts.qa; quickFill(); }
   if (!editing && !opts.prefill) setTimeout(() => { const a = $('#f-amt', sh); if (a) a.focus(); }, 250);
 }
 

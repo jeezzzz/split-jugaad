@@ -107,7 +107,13 @@ async function handle(upd: any) {
   const bq = /^\/budget\b\s*(.*)$/i.exec(text);
   if (bq) return budgetCmd(chat, c, bq[1]);
   const rt = msg.reply_to_message;
-  if (rt && rt.from?.is_bot && !text.startsWith('/')) { if (await correction(chat, c, rt, text)) return; }
+  if (rt && rt.from?.is_bot && !text.startsWith('/')) {
+    if (await correction(chat, c, rt, text)) return;
+    const bs = (rt.reply_markup?.inline_keyboard || []).flat();
+    if (bs.some((b: any) => /^(ok|undo):/.test(String(b.callback_data || '')))) {
+      return say(chat, 'I could not tell what to change 🤔 Reply with one of:\n• actually 600\n• 120 each\n• make it cash\n• paid by Ravi\n• rename to Lunch\n• delete\nTo add a new expense, send it as a new message.');
+    }
+  }
   if (/^\/help\b/.test(lower)) return say(chat, HELP);
   const pref = /^\/(notify|daily)(?:\s+(on|off))?\s*$/.exec(lower);
   if (pref) {
@@ -173,7 +179,7 @@ async function previewFor(chat: number, from: number, c: any, text: string, one:
   const segs = (fixHandles(rawBody) || '').split(/\n+|;|,\s+/).map((x: string) => x.trim()).filter(Boolean);
   if (segs.length > 1 && segs.length <= 8) {
     const built = segs.map((sg: string) => buildPayload(c, sg, B, ents));
-    if (built.every((x: any) => !x.error)) {
+    if (built.every((x: any) => !x.error && x.titled)) {
       const items = built.flatMap((x: any) => x.payload.items);
       const payload: any = { trip: c.trip, items, chat, kind: 'multi', category: 'other', mshow: false, daysAgo: 0, text: rawBody };
       const [row] = await db('telegram_pending', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tg_user: from, payload }) });
@@ -209,7 +215,7 @@ function buildPayload(c: any, text: string, B: any, ents: any[]): any {
   }
   const dt = p.daysAgo ? new Date(Date.now() - p.daysAgo * 864e5 + 19800000).toISOString().slice(0, 10) : null;
   const items = pts.map((x: any) => ({ kind: p.kind, title, category: p.category, amount: x.amount, paid_by: x.paid_by, method: p.method || 'upi', splits: x.splits, date: dt, new_id: crypto.randomUUID() }));
-  return { payload: { trip: c.trip, items, chat: 0, kind: p.kind, category: p.category, mshow: !!p.method, daysAgo: p.daysAgo || 0 } };
+  return { titled: !!p.title || p.kind === 'settlement', payload: { trip: c.trip, items, chat: 0, kind: p.kind, category: p.category, mshow: !!p.method, daysAgo: p.daysAgo || 0 } };
 }
 
 const hesc = (t: string) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -318,13 +324,17 @@ async function budgetCmd(chat: number, c: any, arg: string) {
 // ---------- reply to a bot message to fix it: "actually 1400", "make it cash", "paid by Hamza", "rename to Lunch", "delete" ----------
 function parseCorrection(text: string, c: any) {
   const t = text.trim(), lt = t.toLowerCase(), words = lt.split(/\s+/).filter(Boolean);
-  const cue = /^(actually|no|nope|nahi|nhi|make it|change|should be|sahi|instead|galat|wrong|oops|sorry|edit|set|rename|title|it was|its|it's)\b/.test(lt);
+  const cue = /^(actually|no|nope|nahi|nhi|make it|change|should be|sahi|instead|galat|wrong|oops|sorry|edit|set|rename|title|it was|its|it's)\b/.test(lt)
+    || (words.length <= 10 && /(\bwas (?:actually |only )?paid\b|\bpaid was\b|\bwas (?:rs\.?\s*|₹\s*)?\d|\btotal\b|\bnot (?:rs\.?\s*|₹\s*)?\d|\b(?:each|per head|per person|per \w+|everyone|sabka|sabke)\b)/.test(lt) && /\d/.test(lt));
   const num = /^(?:rs\.?\s*|₹\s*)?\d[\d,]*(?:\.\d+)?k?$/.test(lt), meth = /^(cash|card|upi|gpay|phonepe|paytm)$/.test(lt), pb = /^paid by \w+$/.test(lt);
   if (!(cue || (words.length <= 3 && (num || meth || pb)))) return null;
   if (/^(delete|undo|remove|cancel|hata\w*|galat)$/.test(lt)) return { del: true };
   const out: any = {};
-  const m = lt.match(/(?:^|\s)(?:rs\.?\s*|₹\s*)?(\d[\d,]*(?:\.\d+)?)(k)?(?=\s|$)/);
-  if (m && words.length <= 8) out.amount = Math.round(parseFloat(m[1].replace(/,/g, '')) * (m[2] ? 1000 : 1) * 100);
+  // "120 each" / "120 per head": the amount is per person, the total is worked out from the people in the entry
+  const em = lt.match(/(?:^|\s)(?:rs\.?\s*|₹\s*)?(\d[\d,]*(?:\.\d+)?)(k)?\s*(?:each|per head|per person|per \w+|ek)(?=\s|,|$)/);
+  if (em) out.each = Math.round(parseFloat(em[1].replace(/,/g, '')) * (em[2] ? 1000 : 1) * 100);
+  const m = lt.match(/(?:^|\s)(?:rs\.?\s*|₹\s*)?(\d[\d,]*(?:\.\d+)?)(k)?(?=\s|,|$)(?!\s*(?:each|per\b|ek\b))/);
+  if (m && words.length <= 10) out.amount = Math.round(parseFloat(m[1].replace(/,/g, '')) * (m[2] ? 1000 : 1) * 100);
   const mm = lt.match(/\b(cash|card|upi|gpay|phonepe|paytm)\b/);
   if (mm) out.method = /cash/.test(mm[1]) ? 'cash' : /card/.test(mm[1]) ? 'card' : 'upi';
   for (const x of c.members.filter((q: any) => !q.kitty)) {
@@ -349,6 +359,7 @@ async function correction(chat: number, c: any, rt: any, text: string): Promise<
     if (fix.del) { await db(`telegram_pending?id=eq.${id}`, { method: 'DELETE' }); await tg('editMessageText', { chat_id: chat, message_id: rt.message_id, text: 'Cancelled.' }); return true; }
     if (p.kind === 'multi' || p.kind === 'items') { await say(chat, 'For several entries, cancel and send it again.'); return true; }
     for (const it of p.items) {
+      if (!fix.amount && fix.each) fix.amount = fix.each * it.splits.filter((x: any) => x.share > 0).length;
       if (fix.amount) { it.amount = fix.amount; it.splits = p.kind === 'settlement' ? [{ member_id: it.splits[0].member_id, share: fix.amount }] : reshare(it.splits, fix.amount); }
       if (fix.method) { it.method = fix.method; p.mshow = true; }
       if (fix.payer) it.paid_by = fix.payer;
@@ -362,6 +373,7 @@ async function correction(chat: number, c: any, rt: any, text: string): Promise<
     const eid = undo.callback_data.split(':')[1], e = (await entriesOf(c.trip)).find((x: any) => x.id === eid);
     if (!e) { await say(chat, 'I cannot find that entry any more.'); return true; }
     if (fix.del) { await rpc('bot_delete_entry', { p_user: c.user, p_id: eid }); await tg('editMessageText', { chat_id: chat, message_id: rt.message_id, text: '↩️ Deleted. You can restore it from the app (Deleted).' }); return true; }
+    if (!fix.amount && fix.each) fix.amount = fix.each * e.splits.filter((x: any) => x.share > 0).length;
     const amount = fix.amount || e.amount, splits = fix.amount ? (e.kind === 'settlement' ? [{ member_id: e.splits[0].member_id, share: amount }] : reshare(e.splits, amount)) : e.splits;
     await rpc('bot_edit_entry', { p_user: c.user, p_trip: c.trip, p_id: eid, p_kind: e.kind, p_title: fix.title || e.title, p_category: e.category, p_amount: amount, p_paid_by: fix.payer || e.paid_by, p_method: fix.method || e.method, p_note: e.note || 'via Telegram', p_date: e.entry_date, p_splits: splits });
     await tg('editMessageText', { chat_id: chat, message_id: rt.message_id, text: `Saved ✅ (edited)  ${fix.title || e.title} ${inr(amount)} paid by ${nmIn(c, fix.payer || e.paid_by)}${fix.method ? ' (' + fix.method + ')' : ''}`, reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: 'undo:' + eid }], [{ text: '📱 Open app', url: APP }]] } });
@@ -631,6 +643,6 @@ async function runJob(b: any) {
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Split Jugaad bot is running');
   if (!WSECRET || req.headers.get('x-telegram-bot-api-secret-token') !== WSECRET) return new Response('forbidden', { status: 403 });
-  try { const body = await req.json(); if (body && body.job) await runJob(body); else await handle(body); } catch (e) { console.error('bot error', String((e as Error).message || e).slice(0, 400)); }
+  try { const body = await req.json(); if (body && body.ping) return new Response('pong'); if (body && body.job) await runJob(body); else await handle(body); } catch (e) { console.error('bot error', String((e as Error).message || e).slice(0, 400)); }
   return new Response('ok');
 });

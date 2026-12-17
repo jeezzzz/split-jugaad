@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com). Versions follow [SemVer](https://semver.org): the major number changes when the database or bot needs a manual step that breaks older setups.
 
+## [2.2.1] - 2026-12-17
+### Fixed
+- Bot: replying `600 was paid, 120 each` to a preview created two junk entries. Replies now understand "N was paid", "N each / per head" and "total N". A reply that is not understood gets a hint, never a new entry. Several-entries mode needs a title on every part.
+### Added
+- Keep-warm ping every 3 minutes so the first tap after a quiet spell is fast. Run `supabase/migrations/008_keep_warm.sql`.
+
 ## [2.2.0] - 2026-12-17
 ### Added
 - Split a bill **by items** in the app (tap who ate what, tax and tip shared in proportion).

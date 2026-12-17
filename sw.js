@@ -1,7 +1,7 @@
 // Service worker: keeps the app itself on the phone so it opens with no network.
 // Data offline is handled in app.js (saved copy + queue of unsynced changes).
 // IMPORTANT: change VERSION whenever any app file changes, or phones keep the old copy.
-const VERSION = 'sj-v3-2026-12-17i';
+const VERSION = 'sj-v3-2026-12-17j';
 const SUPA = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js';
 const SHELL = ['./', 'index.html', 'app.js', 'balance.js', 'config.js', 'manifest.json',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon-32.png', SUPA];

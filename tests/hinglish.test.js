@@ -106,3 +106,11 @@ console.log(bad ? bad + ' failures' : 'hinglish: all ' + cases.length + ' cases 
   ok(q('dinner 1200 hotel').doubts.length === 0, 'ordinary words never asked');
   console.log('nicknames and doubts checked');
 }
+
+// "600 was paid, 120 each" must never become two entries (bot reply corrections are covered by the bot mock tests)
+{
+  const M5 = [{ id: 'a', name: 'Ajeesh' }, { id: 's', name: 'Satkar' }];
+  const r = B.parseQuick('600 was paid', M5, 'a');
+  if (r.title && /was|paid/.test(r.title)) { console.error('FAIL junk title', r.title); process.exit(1); }
+  console.log('reply text not mistaken for an entry checked');
+}

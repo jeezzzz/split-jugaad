@@ -1,6 +1,6 @@
 {
   "name": "split-jugaad",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "Free trip expense splitter in rupees: offline-first PWA, Hinglish quick-add, Telegram bot. Supabase + GitHub Pages.",
   "private": true,
   "license": "MIT",

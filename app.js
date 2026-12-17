@@ -1078,7 +1078,7 @@ function entryForm(e, opts = {}) {
     f.kind = q.kind; f.amt = String(q.amount / 100); f.paid_by = q.paid_by || me;
     if (q.title) f.title = q.title; else if (q.kind === 'settlement') f.title = 'Payment';
     f.cat = q.category; if (q.method) f.method = q.method;
-    if (q.kind === 'settlement') f.to = q.to; else { f.sel = new Set(q.among); f.mode = 'equal'; }
+    if (q.kind === 'settlement') f.to = q.to; else { f.sel = new Set(q.among); f.mode = 'equal'; if (q.exact) { f.mode = 'exact'; f.exact = Object.fromEntries(Object.entries(q.exact).map(([k, v]) => [k, String(v / 100)])); } }
     if (q.daysAgo) { const d = new Date(Date.now() - q.daysAgo * 864e5); f.date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
     f.queue = [];
     if (q.parts && q.parts.length > 1) {

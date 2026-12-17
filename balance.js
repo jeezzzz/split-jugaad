@@ -114,7 +114,7 @@
     drinks: 'beer drinks drink alcohol whisky rum vodka bar booze daru sharab',
     shopping: 'shop shopping souvenir souvenirs market gift gifts',
   };
-  const STOP = new Set('i me my we us paid pay gave give sent send spent for by to the a an on of and with split between among all everyone everybody each except but not rs inr rupees cash upi card gpay phonepe paytm refund refunded cancelled canceled got back returned someone equally total in at from yesterday today kal aaj parso day before each every'.split(' '));
+  const STOP = new Set('i me my we us paid pay gave give sent send spent for by to the a an on of and with split between among all everyone everybody each except but not rs inr rupees cash upi card gpay phonepe paytm refund refunded cancelled canceled got back returned someone equally total in at from yesterday today kal aaj parso day before each every plate plates piece pieces pcs pm am people excluding bina without minus'.split(' '));
   // ---------- Hinglish ----------
   // Rewrites a Hinglish sentence ("Satkar ne Hamza ko 500 diye", "dedh hazaar petrol, Aditya ko chhod ke")
   // into the English form parseQuick already understands. Returns null when the text has no Hinglish
@@ -297,11 +297,11 @@
     if (from.test(t)) return k.name + ' paid ' + t.replace(from, ' ').replace(/\s+/g, ' ').trim();
     return t;
   }
-  function parseQuick(text, members, me) {
+  function parseCore(text, members, me) {
     text = fixNames(text, members);
     text = kittyRewrite(text, members);
     { const mp = splitPayers(text, members);
-      if (mp) { const r = parseQuick(mp.text, members, me); if (r.kind !== 'settlement') { r.parts = mp.parts; r.paid_by = mp.parts[0].paid_by; r.amount = mp.parts[0].amount; r.notes.push('Several people paid: ' + mp.parts.length + ' entries'); } return r; } }
+      if (mp) { const r = parseCore(mp.text, members, me); if (r.kind !== 'settlement') { r.parts = mp.parts; r.paid_by = mp.parts[0].paid_by; r.amount = mp.parts[0].amount; r.notes.push('Several people paid: ' + mp.parts.length + ' entries'); } return r; } }
     { const h = hinglish(text, members, me); if (h) text = h; }
     const raw = String(text || '').trim();
     const t = ' ' + raw.replace(/(\d),(?=\d)/g, '$1')
@@ -338,7 +338,7 @@
     const beforeIds = vAt >= 0 ? [...new Set(found.filter((f) => f.at < vAt).map((f) => f.id))] : [];
     const afterIds = vAt >= 0 ? found.filter((f) => f.at > vAt).map((f) => f.id) : [];
     let multi = null;
-    const splitW = / (split|between|among|for|except) /.test(t);
+    const splitW = / (split|between|among|for|except|excluding|without|bina|minus) /.test(t);
     if (beforeIds.length > 1) {
       if (!afterIds.length || splitW) multi = beforeIds;
       else { const pay = beforeIds.filter((id) => !afterIds.includes(id)); if (pay.length) multi = pay; }
@@ -355,7 +355,7 @@
       if (/^\s*(back\s+)?(to\s+)?$/.test(gap) || /^(gave|sent|transferred|settled|returned)$/.test(verb[1])) { out.kind = 'settlement'; out.to = afterVerb.id; }
     }
     if (out.kind !== 'settlement') {
-      const ex = t.match(/ (except|but not|without|minus) (.*)$/);
+      const ex = t.match(/ (except|but not|without|minus|excluding|bina) (.*)$/);
       const sp = t.match(/ (for|split|between|among|with) (.*)$/);
       if (ex) {
         const cut = ex.index + ex[1].length + 1;
@@ -394,6 +394,65 @@
     if (out.title) out.title = out.title[0].toUpperCase() + out.title.slice(1);
     if (!(out.amount > 0)) out.notes.push('No amount found');
     return out;
+  }
+
+  // ---------- smarter input: quantities, "+10% tip", dates, percent / ratio shares ----------
+  const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+  function istToday() { const d = new Date(Date.now() + 19800000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); }
+  function daysFromDate(day, mon) {
+    const now = new Date(istToday()), y = now.getUTCFullYear();
+    let t = Date.UTC(y, mon, day);
+    if (t > istToday()) t = Date.UTC(y - 1, mon, day);
+    return Math.round((istToday() - t) / 864e5);
+  }
+  function pre(text, members, me) {
+    let t = ' ' + fixNames(String(text || ''), members).replace(/\s+/g, ' ') + ' ';
+    const info = {};
+    // quantity x price: "4 x 30 chai", "4 chai at 30", "3 plates momo @ 80 each"
+    t = t.replace(/(^|[^\d.])(\d+)\s*(?:x|×|\*)\s*(?:rs\.?\s*|₹\s*)?(\d+(?:\.\d+)?)(?![\d%])/gi, (m, p, q, pr) => p + ' ' + Math.round(q * pr * 100) / 100);
+    t = t.replace(/(^|[^\d.])(\d+)\s+([a-z][a-z ]{0,24}?)\s+(?:at|@)\s*(?:rs\.?\s*|₹\s*)?(\d+(?:\.\d+)?)(?:\s*(?:rs|rupees)?\s*(?:each|per\s+\w+))?(?=\s|$)/gi, (m, p, q, name, pr) => /^(people|persons?|ppl|pax|guys|days?|nights?|members)\b/i.test(name) ? m : p + ' ' + name + ' ' + Math.round(q * pr * 100) / 100);
+    // surcharge: "1000 + 10% tip", "dinner 1000 with 5% gst", "gst 18% 500"
+    let sur = 0;
+    t = t.replace(/\s*(?:\+|plus|with|incl(?:uding)?|and|aur)?\s*(\d+(?:\.\d+)?)\s*%\s*(?:tip|gst|tax|service(?:\s*charge)?|sc|cess)\b/gi, (m, v) => { sur += parseFloat(v); return ' '; });
+    t = t.replace(/\s*(?:tip|gst|tax|service(?:\s*charge)?)\s*(?:of\s*|@\s*)?(\d+(?:\.\d+)?)\s*%/gi, (m, v) => { sur += parseFloat(v); return ' '; });
+    // dates
+    let dAgo = null;
+    t = t.replace(/\b(\d{1,3})\s*(?:days?|din)\s*(?:ago|pehle|pehele|purane)\b/i, (m, n) => { dAgo = +n; return ' '; });
+    t = t.replace(/\b(?:last night|kal raat|kal shaam|last evening)\b/i, () => { dAgo = 1; return ' '; });
+    t = t.replace(/\b(?:aaj raat|tonight|this morning|aaj subah|aaj shaam)\b/i, () => { dAgo = 0; return ' '; });
+    t = t.replace(/\b(?:on\s+(?:the\s+)?)?(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i, (m, d, mo) => { dAgo = daysFromDate(+d, MONTHS.indexOf(mo.toLowerCase())); return ' '; });
+    t = t.replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b/i, (m, mo, d) => { dAgo = daysFromDate(+d, MONTHS.indexOf(mo.toLowerCase())); return ' '; });
+    t = t.replace(/\bon\s+the\s+(\d{1,2})(?:st|nd|rd|th)\b|\bon\s+(\d{1,2})(?:st|nd|rd|th)\b/i, (m, a, b) => { const d = +(a || b), now = new Date(istToday()); let mon = now.getUTCMonth(); if (Date.UTC(now.getUTCFullYear(), mon, d) > istToday()) mon -= 1; dAgo = daysFromDate(d, (mon + 12) % 12); return ' '; });
+    // percent shares: "Hamza 70%", "Hamza pays 70%"
+    const al = aliasMap(members), pct = {};
+    t = t.replace(/\b([a-z][a-z.]*)\s*(?:pays|ka|ki|ne|takes|to pay)?\s*(\d+(?:\.\d+)?)\s*%/gi, (m, n, v) => { const id = al[n.toLowerCase()]; if (!id) return m; pct[id] = parseFloat(v); return ' '; });
+    // ratio: "2:1:1" (not a time like 5:30pm)
+    let ratio = null;
+    t = t.replace(/(^|\s)(\d+(?::\d+){1,6})(?!\s*(?:am|pm))(?=\s|$)/i, (m, p, r) => { ratio = r.split(':').map(Number); return p + ' '; });
+    return { text: t.replace(/\s+/g, ' ').trim(), surcharge: sur, dAgo, pct, ratio };
+  }
+  function parseQuick(text, members, me) {
+    const P = pre(text, members, me);
+    const r = parseCore(P.text, members, me);
+    if (P.dAgo != null) r.daysAgo = P.dAgo;
+    if (P.surcharge > 0 && r.amount > 0) { r.amount = Math.round(r.amount * (1 + P.surcharge / 100)); if (r.parts) r.parts[0].amount = r.amount; r.notes.push('+' + P.surcharge + '% added'); }
+    if (r.kind !== 'settlement' && r.amount > 0 && r.among && !r.parts) {
+      const ids = Object.keys(P.pct);
+      if (ids.length) {
+        const among = [...new Set([...r.among, ...ids])];
+        let left = r.amount, exact = {};
+        ids.forEach((id) => { exact[id] = Math.round(r.amount * P.pct[id] / 100); left -= exact[id]; });
+        const rest = among.filter((id) => !ids.includes(id));
+        if (rest.length && left > 0) splitEqual(left, rest).forEach((x) => { exact[x.member_id] = x.share; });
+        else if (left !== 0) exact[ids[0]] += left;
+        r.among = among.filter((id) => exact[id] > 0); r.exact = exact; r.notes.push('Percent split');
+      } else if (P.ratio && P.ratio.length === r.among.length) {
+        const w = {}; r.among.forEach((id, i) => { w[id] = P.ratio[i]; });
+        const sp = splitWeighted(r.amount, r.among, w);
+        if (sp) { r.exact = Object.fromEntries(sp.map((x) => [x.member_id, x.share])); r.notes.push('Ratio ' + P.ratio.join(':') + ' in the order the names were typed'); }
+      }
+    }
+    return r;
   }
 
   const api = { sign, live, splitEqual, splitWeighted, computeNet, simplify, impact, stats, parseAmount, parseQuick };

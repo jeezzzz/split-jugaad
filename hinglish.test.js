@@ -76,3 +76,19 @@ console.log(bad ? bad + ' failures' : 'hinglish: all ' + cases.length + ' cases 
   if (b.kind !== 'settlement' || b.to !== 'a' || b.paid_by !== 's') { console.error('FAIL meko', b); process.exit(1); }
   console.log('group regressions checked');
 }
+
+// smarter input: quantity, surcharge, dates, percent / ratio, exclusions
+{
+  const M3 = [{ id: 'a', name: 'Ajeesh' }, { id: 's', name: 'Satkar' }, { id: 'd', name: 'Aditya' }, { id: 'h', name: 'Hamza' }];
+  const chk = (t, f, msg) => { const r = B.parseQuick(t, M3, 'a'); if (!f(r)) { console.error('FAIL', msg, t, JSON.stringify(r)); process.exit(1); } };
+  chk('4 chai at 30', (r) => r.amount === 12000 && r.title === 'Chai', 'qty at');
+  chk('4 x 30 chai', (r) => r.amount === 12000, 'qty x');
+  chk('dinner 1000 + 10% tip', (r) => r.amount === 110000, 'tip');
+  chk('satkar paid 500 chai last night', (r) => r.daysAgo === 1 && r.paid_by === 's', 'last night');
+  chk('chai 60 3 days ago', (r) => r.daysAgo === 3 && r.amount === 6000, 'days ago');
+  chk('dinner 1000 Hamza 70%', (r) => r.exact && r.exact.h === 70000 && Object.values(r.exact).reduce((x, y) => x + y, 0) === 100000, 'percent');
+  chk('satkar paid 900 cab between Satkar Hamza Aditya 2:1:1', (r) => r.exact && r.exact.s === 45000 && r.exact.h === 22500, 'ratio');
+  chk('dinner 1000 excluding aditya', (r) => !r.among.includes('d') && r.among.length === 3, 'excluding');
+  chk('satkar paid 600 lunch at 5:30 pm', (r) => r.amount === 60000, 'time not ratio');
+  console.log('smart input checked');
+}

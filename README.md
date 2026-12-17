@@ -171,3 +171,10 @@ update app_config set value = '<your TELEGRAM_WEBHOOK_SECRET>' where key = 'bot_
 - **Pings:** when someone saves an entry that involves you, the bot messages you (on by default, `/notify off`).
 - **Daily summary:** opt-in per person (`/daily on` or People → Telegram card), sent 9 pm IST.
 - **Backup:** every night 11 pm IST the trip creator gets a CSV in Telegram. `/backup` sends one now.
+
+
+## Bot commands (v6)
+`/add` an expense (also several: `dinner 1200, cab 600`), `/items` split a bill by who ate what, `/settle` (tap to record a payment), `/summary`, `/find x` (searches titles, notes, names, dates, amounts), `/who`, `/today`, `/remind`, `/budget 50000`.
+Reply to any bot message with `actually 1400`, `make it cash`, `paid by Hamza`, `rename to Lunch` or `delete` to fix it.
+Input understood: `4 chai at 30`, `dinner 1000 + 10% tip`, `on 12 dec`, `3 days ago`, `Hamza 70%`, `split 2:1:1`, `except / excluding / bina`.
+One-time SQL for v6: `supabase/v6_extras.sql` (already part of `schema.sql`).

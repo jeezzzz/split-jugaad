@@ -568,8 +568,10 @@ async function showBalance(chat: number, c: any) {
 
 async function onButton(q: any) {
   const [act, id, arg] = String(q.data || '').split(':'), from = q.from.id, chat = q.message?.chat?.id;
-  const toast = (text = '') => tg('answerCallbackQuery', { callback_query_id: q.id, ...(text ? { text } : {}) });
+  const ack = tg('answerCallbackQuery', { callback_query_id: q.id }); // answer first so the spinner stops at once
+  const toast = (_t = '') => ack;
   const edit = (text: string, extra: any = {}) => tg('editMessageText', { chat_id: chat, message_id: q.message.message_id, text, ...extra });
+  const pend = act === 'undo' ? Promise.resolve([]) : db(`telegram_pending?id=eq.${id}&tg_user=eq.${from}&select=payload`);
   const c = await ctxFor(from);
   if (!c) return toast();
   if (act === 'undo') {
@@ -577,8 +579,8 @@ async function onButton(q: any) {
     await rpc('bot_delete_entry', { p_user: c.user, p_id: id });
     return edit('↩️ Deleted. You can restore it from the app (Deleted).');
   }
-  const rows = await db(`telegram_pending?id=eq.${id}&tg_user=eq.${from}&select=payload`);
-  if (!rows.length) return toast('Already done, or this is not your entry.'); // never overwrite the message
+  const rows = await pend;
+  if (!rows.length) return toast(); // stale or not yours: never overwrite the message
   const p = rows[0].payload, B = (globalThis as any).Balance;
   const people = c.members as any[];
   const keep = async (text?: string, kb?: any) => { await db(`telegram_pending?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ payload: p }) }); return edit(text ?? `${previewText(c, p)}\n\nSave this?`, { reply_markup: kb ?? mainKb(id) }); };
@@ -617,9 +619,12 @@ async function onButton(q: any) {
   try {
     let eid = '';
     for (const it of p.items) eid = await rpc('bot_save_entry', { p_user: c.user, p_trip: p.trip, p_kind: it.kind, p_title: it.title, p_category: it.category, p_amount: it.amount, p_paid_by: it.paid_by, p_method: it.method, p_note: 'via Telegram', p_date: it.date || null, p_splits: it.splits, p_new_id: it.new_id });
-    const es = await entriesOf(c.trip), v = ((B.computeNet(es))[c.me.id]) || 0;
     const one = p.items.length === 1;
-    return edit(`Saved ✅  ${one ? p.items[0].title + ' ' + inr(p.items[0].amount) : p.items.length + ' payments'}\nYour balance: ${v > 0 ? 'you get ' + inr(v) : v < 0 ? 'you owe ' + inr(-v) : 'settled'}${one ? '' : '\n(/undo removes the last one)'}`, { reply_markup: { inline_keyboard: [...(one ? [[{ text: '↩️ Undo', callback_data: 'undo:' + eid }]] : []), [{ text: '📱 Open app', url: APP }]] } });
+    const kb = { reply_markup: { inline_keyboard: [...(one ? [[{ text: '↩️ Undo', callback_data: 'undo:' + eid }]] : []), [{ text: '📱 Open app', url: APP }]] } };
+    const head = `Saved ✅  ${one ? p.items[0].title + ' ' + inr(p.items[0].amount) : p.items.length + ' payments'}`;
+    await edit(head, kb); // show the result first, balance follows
+    const es = await entriesOf(c.trip), v = ((B.computeNet(es))[c.me.id]) || 0;
+    return edit(`${head}\nYour balance: ${v > 0 ? 'you get ' + inr(v) : v < 0 ? 'you owe ' + inr(-v) : 'settled'}${one ? '' : '\n(/undo removes the last one)'}`, kb);
   } catch (e) { return edit('Could not save: ' + String((e as Error).message).slice(0, 200)); }
 }
 

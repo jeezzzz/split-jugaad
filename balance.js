@@ -251,21 +251,53 @@
     return d[a.length][b.length];
   }
   const KNOWN = new Set([].concat(Object.values(CAT_WORDS).join(' ').split(' '), [...STOP], [...H_MARK], Object.keys(H_NUM), Object.keys(H_MULT), [...H_RUPEE], [...H_GIVE], [...H_SPEND], [...H_TOOK], [...H_GOT], [...H_ALL], [...H_DROP], ['paid', 'paying', 'dinner', 'lunch', 'night', 'nights', 'trip', 'taxi', 'hotel', 'ticket', 'saath', 'sath', 'sang', 'people', 'person', 'yesterday', 'today', 'snacks', 'water', 'ham']));
+  function nickMap(members) {
+    const a = {};
+    members.forEach((m) => (m.nicks || []).forEach((n) => { n = String(n).toLowerCase().trim(); if (n) a[n] = m.id; }));
+    return a;
+  }
   function aliasMap(members) {
     const a = {};
     members.forEach((m) => { const n = m.name.toLowerCase().trim(); a[n.replace(/\s+/g, '')] = m.id; const f = n.split(/\s+/)[0]; if (!(f in a)) a[f] = m.id; });
+    const nk = nickMap(members);
+    Object.keys(nk).forEach((n) => { const k = n.replace(/\s+/g, ''); if (!(k in a)) a[k] = nk[n]; });
     return a;
   }
-  // "Satkr", "pratik", "Prat" -> the real member name, when it is clearly that person.
-  function fixNames(text, members) {
-    const al = aliasMap(members), keys = Object.keys(al);
-    return String(text || '').replace(/[A-Za-z]{4,}/g, (w) => {
-      const l = w.toLowerCase();
-      if (al[l] || KNOWN.has(l)) return w;
-      const hit = keys.filter((k) => (k.length >= 5 && l.length >= 5 && lev(l, k) <= 1) || (l.length >= 4 && k.length > l.length && k.startsWith(l)) || (l.length >= 5 && k.length >= 5 && l.slice(0, 4) === k.slice(0, 4)));
-      const ids = [...new Set(hit.map((k) => al[k]))];
-      return ids.length === 1 ? members.find((m) => m.id === ids[0]).name : w;
+  // How sure are we that a typed word is one of the members? 'sure' (fix silently) or 'ask' (let a person confirm).
+  function classify(l, al, keys) {
+    const sure = [], ask = [];
+    keys.forEach((k) => {
+      if (k.length >= 5 && l.length >= 5 && lev(l, k) <= 1) sure.push(k);
+      else if (l.length >= 4 && k.length > l.length && k.startsWith(l)) sure.push(k);
+      else if (l.length >= 5 && k.length >= 5 && (lev(l, k) === 2 || l.slice(0, 4) === k.slice(0, 4))) ask.push(k);
     });
+    const sIds = [...new Set(sure.map((k) => al[k]))], aIds = [...new Set(ask.map((k) => al[k]))];
+    if (sIds.length === 1) return { ids: sIds, level: 'sure' };
+    const all = [...new Set([...sIds, ...aIds])];
+    return all.length ? { ids: all, level: 'ask' } : null;
+  }
+  // Nicknames ("paaji" = Satkar) and clear typos ("Satkr") become the real name. Unclear ones are NOT guessed:
+  // they go into `doubts` so the caller can ask.
+  function fixNames(text, members, doubts) {
+    const al = aliasMap(members), nick = nickMap(members), keys = Object.keys(al);
+    const nameOf = (id) => members.find((m) => m.id === id).name;
+    let t = String(text || '');
+    t = t.replace(/\b([a-z]{3,})\s+(ji|bhai|bhaiya)\b/ig, (m0, a1, b1) => (nick[(a1 + b1).toLowerCase()] ? a1 + b1 : m0));
+    Object.keys(nick).filter((n) => /\s/.test(n)).forEach((n) => { t = t.replace(new RegExp('\\b' + n.replace(/\s+/g, '\\s+') + '\\b', 'ig'), nameOf(nick[n])); });
+    return t.replace(/[A-Za-z]{3,}/g, (w) => {
+      const l = w.toLowerCase();
+      if (nick[l]) return nameOf(nick[l]);
+      if (l.length < 4 || al[l] || KNOWN.has(l)) return w;
+      const c = classify(l, al, keys);
+      if (!c) return w;
+      if (c.level === 'sure') return nameOf(c.ids[0]);
+      if (doubts && !doubts.some((d) => d.word.toLowerCase() === l)) doubts.push({ word: w, ids: c.ids });
+      return w;
+    });
+  }
+  function nameDoubts(text, members) {
+    const d = []; fixNames(text, members, d);
+    return d.map((x) => ({ word: x.word, candidates: x.ids.map((id) => ({ id, name: members.find((m) => m.id === id).name })) }));
   }
   // "Satkar paid 1000 and Hamza paid 500 for petrol" / "Satkar ne 1000 diye aur Hamza ne 500 diye".
   function splitPayers(text, members) {
@@ -434,6 +466,8 @@
   function parseQuick(text, members, me) {
     const P = pre(text, members, me);
     const r = parseCore(P.text, members, me);
+    r.doubts = nameDoubts(String(text || ''), members);
+    if (r.doubts.length) r.notes.push('Not sure who "' + r.doubts[0].word + '" is: ' + r.doubts[0].candidates.map((x) => x.name).join(' or ') + '?');
     if (P.dAgo != null) r.daysAgo = P.dAgo;
     if (P.surcharge > 0 && r.amount > 0) { r.amount = Math.round(r.amount * (1 + P.surcharge / 100)); if (r.parts) r.parts[0].amount = r.amount; r.notes.push('+' + P.surcharge + '% added'); }
     if (r.kind !== 'settlement' && r.amount > 0 && r.among && !r.parts) {
@@ -455,6 +489,6 @@
     return r;
   }
 
-  const api = { sign, live, splitEqual, splitWeighted, computeNet, simplify, impact, stats, parseAmount, parseQuick };
+  const api = { sign, live, splitEqual, splitWeighted, computeNet, simplify, impact, stats, parseAmount, parseQuick, nameDoubts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Balance = api;
 })(this);

@@ -41,6 +41,7 @@ I show what I understood, you tap Save, Edit or Cancel. In a group I only read c
 /summary  totals by person, category, day
 /find x   search every entry (title, notes, names, date, amount)
 /who  /today  your balance, today's spending
+/nick satkar paaji, sardarji   add nicknames the bot understands
 /remind   DM everyone who owes
 /budget 50000  budget with 80% warning
 Reply to my message with "actually 1400" or "make it cash" to fix an entry.
@@ -54,7 +55,7 @@ async function ctxFor(tgUser: number) {
   const mine = await db(`members?user_id=eq.${user}&select=id,name,trip_id,trips(name)&order=created_at.desc&limit=1`);
   if (!mine.length) return { user, me: null, trip: null, members: [] as any[] };
   const trip = mine[0].trip_id;
-  const members = (await db(`members?trip_id=eq.${trip}&select=id,name,is_kitty,user_id,upi&order=created_at`)).map((m: any) => ({ ...m, kitty: !!m.is_kitty }));
+  const members = (await db(`members?trip_id=eq.${trip}&select=id,name,is_kitty,user_id,upi,nicknames&order=created_at`)).map((m: any) => ({ ...m, kitty: !!m.is_kitty, nicks: String(m.nicknames || '').split(',').map((x: string) => x.trim().toLowerCase()).filter(Boolean) }));
   return { user, me: mine[0], trip, tripName: mine[0].trips?.name, members };
 }
 const entriesOf = (trip: string) => db(`entries?trip_id=eq.${trip}&deleted_at=is.null&select=id,kind,title,category,amount,paid_by,method,note,entry_date,created_by,created_at,splits(member_id,share)&order=created_at.desc`);
@@ -84,6 +85,18 @@ async function handle(upd: any) {
 
   const im = /^\/items(?:@\w+)?\s*([\s\S]*)$/i.exec(String(msg.text).trim());
   if (im) return startItems(chat, from, c, im[1]);
+  if (/^\/nicks?\b/.test(lower)) {
+    const arg = text.replace(/^\/nicks?(?:@\w+)?\s*/i, '').trim();
+    const real = c.members.filter((m: any) => !m.kitty);
+    if (!arg) return say(chat, 'Nicknames:\n' + real.map((m: any) => `${m.name}: ${m.nicknames || '-'}`).join('\n') + '\n\nAdd one: /nick satkar paaji, sardarji\nClear: /nick satkar -');
+    const w = arg.split(/\s+/)[0].toLowerCase(), rest = arg.slice(arg.indexOf(' ') + 1).trim();
+    const hit = real.filter((m: any) => m.name.toLowerCase().startsWith(w) || m.name.toLowerCase().split(/\s+/)[0] === w);
+    if (hit.length !== 1 || !rest || rest === arg) return say(chat, 'Use: /nick satkar paaji, sardarji   (first the person, then nicknames)');
+    const m = hit[0];
+    const list = rest === '-' ? [] : [...new Set([...(m.nicks || []), ...rest.split(',').map((x: string) => x.trim().toLowerCase()).filter(Boolean)])];
+    await rpc('bot_set_nicknames', { p_user: c.user, p_member: m.id, p_nicks: list.join(', ') });
+    return say(chat, list.length ? `Got it ✅ ${m.name} is also: ${list.join(', ')}` : `Cleared nicknames for ${m.name}`);
+  }
   if (/^\/(who|me)\b/.test(lower)) return showWho(chat, c);
   if (/^\/today\b/.test(lower)) return showToday(chat, c);
   if (/^\/(summary|stats)\b/.test(lower)) return showSummary(chat, c);
@@ -140,6 +153,20 @@ async function handle(upd: any) {
   };
   const one = fixHandles(text);
   if (one === null) return;
+  // A name that is probably a typo but not clearly one person: ask, do not guess.
+  const dbt = B.nameDoubts(one, c.members.filter((m: any) => !m.kitty));
+  if (dbt.length) {
+    const d = dbt[0];
+    const [row] = await db('telegram_pending', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tg_user: from, payload: { ask: true, trip: c.trip, text: String(msg.text), word: d.word, cands: d.candidates.map((x: any) => x.id), chat } }) });
+    const kb = [...d.candidates.map((x: any, i: number) => ({ text: x.name, callback_data: `nm:${row.id}:${i}` })), { text: 'Ignore it', callback_data: `nm:${row.id}:x` }];
+    return say(chat, `Who is “${d.word}”? 🤔`, { reply_markup: { inline_keyboard: rows2(kb) } });
+  }
+  return previewFor(chat, from, c, text, one, msg);
+}
+
+async function previewFor(chat: number, from: number, c: any, text: string, one: string, msg: any) {
+  const B = (globalThis as any).Balance;
+  const fixHandles = (src: string): string | null => src;
   const ents = await entriesOf(c.trip).catch(() => [] as any[]);
   // several entries in one message: "dinner 1200, cab 600" or one per line
   const rawBody = String(msg.text).replace(/@split_jugaad_bot/ig, ' ').replace(/^\s*\/add(?:@\w+)?\s*/i, '').trim();
@@ -451,6 +478,14 @@ async function onButton(q: any) {
   const rows = await pend;
   if (!rows.length) return toast(); // stale or not yours: never overwrite the message
   const p = rows[0].payload, B = (globalThis as any).Balance;
+  if (act === 'nm') {
+    await db(`telegram_pending?id=eq.${id}`, { method: 'DELETE' });
+    const m = arg === 'x' ? null : c.members.find((x: any) => x.id === p.cands[+arg]);
+    const re = new RegExp('\\b' + p.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
+    const body = String(p.text).replace(/@split_jugaad_bot/ig, ' ').replace(/^\s*\/add(?:@\w+)?\s*/i, '').replace(re, m ? m.name : '').trim();
+    await edit(m ? `OK, ${p.word} = ${m.name} ✅` : `OK, ignoring “${p.word}”`);
+    return previewFor(chat, from, c, body, body, { text: body });
+  }
   const people = c.members as any[];
   if (['it', 'as', 'dn', 'cx'].includes(act)) {
     const who = people.filter((m) => !m.kitty);

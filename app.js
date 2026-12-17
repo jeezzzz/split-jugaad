@@ -439,6 +439,7 @@ async function joinFlow(code) {
 
 // ---------- one trip ----------
 const memberById = (id) => S.members.find((m) => m.id === id);
+const nicksOf = (m) => String((m && m.nicknames) || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 const people = () => S.members.filter((m) => !m.is_kitty);
 const kittyOf = () => S.members.find((m) => m.is_kitty);
 const meId = () => { const m = S.members.find((x) => x.user_id === S.user.id); return m ? m.id : null; };
@@ -511,7 +512,7 @@ async function refreshTrip(light) {
   try {
     const [t, m, e] = await Promise.all([
       sb.from('trips').select(light ? 'id, name, code, created_by, created_at' : '*').eq('id', id).maybeSingle(),
-      sb.from('members').select(light ? 'id, trip_id, user_id, name, upi, is_kitty, created_at' : '*').eq('trip_id', id).order('created_at'),
+      sb.from('members').select(light ? 'id, trip_id, user_id, name, upi, is_kitty, nicknames, created_at' : '*').eq('trip_id', id).order('created_at'),
       sb.from('entries').select('*, splits(member_id, share)').eq('trip_id', id)
         .order('entry_date', { ascending: false }).order('created_at', { ascending: false }),
     ]);
@@ -549,11 +550,12 @@ function goTrips() { if (history.state && history.state.v === 'trip') history.ba
 
 function renderTrip(force) {
   if (!S.trip || !S.members.length) return;
-  const sig = JSON.stringify([S.trip, S.members, S.entries, getQ().length, S.offline, S.tab, S.showDeleted]);
+  const sig = JSON.stringify([[S.trip.id, S.trip.name, S.trip.code, S.trip.photo ? 1 : 0], S.members.map((m) => [m.id, m.name, m.upi, m.user_id, m.is_kitty, m.nicknames, m.avatar ? 1 : 0]), S.entries, getQ().length, S.offline, S.tab, S.showDeleted]);
   // Background refreshes never redraw while a pop-up is open or someone is typing.
   const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   if (!force && (sig === S.lastSig || modalOpen() || typing)) { updateSyncUI(); return; }
   S.lastSig = sig;
+  const hadQ = document.activeElement && document.activeElement.id === 'q', qpos = hadQ ? document.activeElement.selectionStart : 0;
   const y = window.scrollY, sameTab = app.dataset.tab === S.tab && app.dataset.trip === S.trip.id;
   const me = meId();
   const ents = viewEntries();
@@ -576,6 +578,7 @@ function renderTrip(force) {
   <button class="fab${S.fabMini ? ' mini' : ''}" id="add" aria-label="Add a split"><span class="plus">+</span><span class="fl">Add a split</span></button>`;
   app.dataset.tab = S.tab; app.dataset.trip = S.trip.id;
   if (sameTab) window.scrollTo(0, y); else window.scrollTo(0, 0);
+  if (hadQ && $('#q')) { const q = $('#q'); q.focus({ preventScroll: true }); try { q.setSelectionRange(qpos, qpos); } catch (e) {} }
   updateSyncUI();
   $('#bk').onclick = goTrips;
   $('#lo').onclick = logout;
@@ -588,14 +591,25 @@ function renderTrip(force) {
 
 // ----- Expenses tab -----
 function expensesTab(ents, me) {
-  return `<input id="q" type="search" placeholder="Search title, notes, people, date, amount…" value="${esc(S.q)}" style="margin-top:0">
+  return `<input id="q" type="search" placeholder="Search title, notes, people, date, ₹ amount (>500, 200-800)…" value="${esc(S.q)}" style="margin-top:0">
     <div id="elist">${expenseList(ents, me)}</div>`;
 }
 function expenseList(ents, me) {
   const q = S.q.trim().toLowerCase();
   // Every word typed must appear somewhere in the entry: title, note, category, kind, payer, everyone in the split,
   // payment method, who added it, the date (as 2026-12-16, "16 dec", "december") and the amount ("1200", "1,200", "₹1,200").
-  const toks = q.split(/\s+/).filter(Boolean);
+  const toks = q.replace(/(>=|<=|>|<|under|over|above|below|upto|min|max)\s+(?=[₹\d])/g, '$1').split(/\s+/).filter(Boolean);
+  // Amount filters: ">500", "<300", "under 300", "over 1000", "500-1000", "500 to 1000".
+  const num = (x) => parseFloat(String(x).replace(/[₹,]/g, ''));
+  const amtTest = (t, e) => {
+    const a = (e.amount || 0) / 100; let m;
+    if ((m = /^(?:>=|≥|over|above|min)₹?([\d,.]+)$/.exec(t))) return a >= num(m[1]);
+    if ((m = /^(?:<=|≤|under|below|upto|max)₹?([\d,.]+)$/.exec(t))) return a <= num(m[1]);
+    if ((m = /^>₹?([\d,.]+)$/.exec(t))) return a > num(m[1]);
+    if ((m = /^<₹?([\d,.]+)$/.exec(t))) return a < num(m[1]);
+    if ((m = /^₹?([\d,.]+)(?:-|–|to)₹?([\d,.]+)$/.exec(t))) return a >= num(m[1]) && a <= num(m[2]);
+    return null;
+  };
   const MON = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
   const hay = (e) => {
     const d = e.entry_date ? new Date(e.entry_date + 'T00:00:00') : null;
@@ -604,11 +618,11 @@ function expenseList(ents, me) {
     const kindTxt = e.kind === 'settlement' ? 'payment settlement paid settled' : e.kind === 'refund' ? 'refund refunded got back' : 'expense split';
     const creator = e.created_by ? nameOfUser(e.created_by) : '';
     return [e.title, e.note, e.method, CAT[e.category] && CAT[e.category].l, e.category, kindTxt, nm(e.paid_by), creator,
-      e.splits ? e.splits.map((s) => nmObj(s.member_id)).join(' ') : '', ...dtxt, String(amt), amt.toLocaleString('en-IN'), '₹' + amt.toLocaleString('en-IN'),
+      e.splits ? e.splits.map((s) => nmObj(s.member_id) + ' ' + s.share / 100 + ' ₹' + s.share / 100).join(' ') : '', ...dtxt, String(amt), amt.toLocaleString('en-IN'), '₹' + amt.toLocaleString('en-IN'),
       e.pending ? 'pending unsynced' : '', e.deleted_at ? 'deleted' : '']
       .filter((x) => x != null).join(' ').toLowerCase();
   };
-  const match = (e) => { if (!toks.length) return true; const h = hay(e); return toks.every((t) => h.includes(t)); };
+  const match = (e) => { if (!toks.length) return true; const h = hay(e); return toks.every((t) => { const r = amtTest(t, e); return r === null ? h.includes(t.replace(/^₹/, '')) || h.includes(t) : r; }); };
   const liveE = ents.filter((e) => !e.deleted_at && match(e));
   const dead = ents.filter((e) => e.deleted_at && match(e));
   if (!ents.length) return '<div class="card"><h3>No expenses yet</h3><p class="m">Tap <b>+ Add a split</b> below. You can even type it like a message: <i>“Satkar paid 1200 dinner for all”</i>.</p></div>';
@@ -778,8 +792,9 @@ function memberSheet(id) {
     <div class="dr"><span class="m">Payments sent / received</span><span>${inr(st.sent[id] || 0)} / ${inr(st.received[id] || 0)}</span></div>
     <div class="dr"><span class="m">Balance</span><span class="${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}">${net > 0 ? 'gets ' + inr(net) : net < 0 ? 'owes ' + inr(-net) : 'settled'}</span></div>
     ${canEdit ? `<div style="margin-top:14px"><label>Name</label><input id="mname" value="${esc(m.name)}" maxlength="40">
+      <label>Nicknames (comma separated; quick add and the bot understand them)</label><input id="mnick" value="${esc(m.nicknames || '')}" placeholder="paaji, sardarji, tesu" autocapitalize="none" maxlength="120">
       <label>UPI ID (for one-tap payments)</label><input id="mupi" value="${esc(m.upi || '')}" placeholder="name@okhdfcbank" autocapitalize="none" maxlength="80">
-      <button class="p" id="msave">Save</button></div>` : `<p class="m">${m.upi ? 'UPI: ' + esc(m.upi) : 'No UPI ID added.'} Only ${esc(m.name)} or the trip creator can edit this.</p>`}
+      <button class="p" id="msave">Save</button></div>` : `<p class="m">${m.nicknames ? 'Nicknames: ' + esc(m.nicknames) + '. ' : ''}${m.upi ? 'UPI: ' + esc(m.upi) : 'No UPI ID added.'} Only ${esc(m.name)} or the trip creator can edit this.</p>`}
     ${!m.user_id ? '<button class="ghost" id="mdel" style="color:var(--red)">Remove from trip</button>' : ''}
     ${isCreator() && m.user_id && m.user_id !== S.user.id ? `<div class="card" style="margin-top:12px"><h3>Reset password</h3>
       <p class="m">If ${esc(m.name)} forgot their password, set a new one here and tell them.</p>
@@ -797,6 +812,7 @@ function memberSheet(id) {
   if ($('#mpicx', sh)) $('#mpicx', sh).onclick = (ev) => setPic(ev.currentTarget, null);
   if ($('#msave', sh)) $('#msave', sh).onclick = (ev) => busy(ev.currentTarget, 'Saving…', async () => {
     await call('update_member', { p_member: id, p_name: $('#mname', sh).value, p_upi: $('#mupi', sh).value });
+    await call('set_member_nicknames', { p_member: id, p_nicks: $('#mnick', sh).value.split(',').map((x) => x.trim()).filter(Boolean).join(', ') });
     await closeSheet(); await refreshTrip(); toast('Saved');
   });
   if ($('#mdel', sh)) $('#mdel', sh).onclick = (ev) => {
@@ -1004,7 +1020,7 @@ function entryForm(e, opts = {}) {
     const payerLbl = isS ? 'Who paid' : f.kind === 'refund' ? 'Who got the refund money' : 'Paid by';
     sheetEl.innerHTML = `<h3>${editing ? 'Edit' : 'Add'} ${KIND_LABEL[f.kind].toLowerCase()}</h3>
       ${editing ? '' : `<div class="qa"><label>✨ Quick add: type it like a message</label>
-        <div class="row"><input id="f-qa" value="${esc(f.qa)}" autocomplete="off" placeholder="Satkar paid 1200 dinner for all" style="margin:0"><button class="s" id="f-qago">Fill</button></div>
+        <div class="row"><input id="f-qa" value="${esc(f.qa)}" autocomplete="off" placeholder="Satkar paid 1200 dinner for all" style="margin:0"><button class="s" id="f-qago">Fill</button></div><div id="f-doubt"></div>
         <div class="m" style="margin-top:6px">e.g. “Hamza paid 600 cab for me and Aditya”, “800 petrol by Pratyush except Hamza”, “Aditya gave Satkar 500 cash”. Hinglish works too: “Hamza ne 600 ka cab kiya, Aditya ko chhod ke”, “maine Satkar ko 500 diye”.</div></div>`}
       ${editing ? '' : '<button class="ghost" id="f-items" type="button" style="margin:0 0 10px">🧾 Split a bill by items (who ate what)</button>'}
       <div class="seg">${['expense', 'refund', 'settlement'].map((k) => `<button data-kind="${k}" class="${f.kind === k ? 'on' : ''}">${KIND_LABEL[k]}</button>`).join('')}</div>
@@ -1074,7 +1090,25 @@ function entryForm(e, opts = {}) {
   function quickFill() {
     grab();
     f.qa = $('#f-qa', sh).value;
-    const q = Balance.parseQuick(f.qa, S.members.map((m) => ({ id: m.id, name: m.name, kitty: !!m.is_kitty })), me);
+    const q = Balance.parseQuick(f.qa, S.members.map((m) => ({ id: m.id, name: m.name, kitty: !!m.is_kitty, nicks: nicksOf(m) })), me);
+    // Not sure who a typed name is? Ask, never guess.
+    if (q.doubts && q.doubts.length) {
+      const d = q.doubts[0];
+      const box = $('#f-doubt', sh);
+      if (box) {
+        box.innerHTML = `<div class="banner" style="margin:6px 0">Who is “${esc(d.word)}”?</div><div class="chips" style="flex-wrap:wrap">${d.candidates.map((c) => `<button type="button" class="chip" data-who="${c.id}">${esc(c.name)}</button>`).join('')}<button type="button" class="chip" data-who="">Nobody, ignore it</button></div>`;
+        $$('[data-who]', box).forEach((b) => {
+          b.onclick = () => {
+            const id = b.dataset.who, re = new RegExp('\\b' + d.word + '\\b', 'i');
+            const m = id && S.members.find((x) => x.id === id);
+            f.qa = f.qa.replace(re, m ? m.name : '');
+            $('#f-qa', sh).value = f.qa; quickFill();
+          };
+        });
+      }
+      return;
+    }
+    const dbx = $('#f-doubt', sh); if (dbx) dbx.innerHTML = '';
     if (!(q.amount > 0)) { toast('Add an amount, e.g. "Satkar paid 1200 dinner"', true); return; }
     f.kind = q.kind; f.amt = String(q.amount / 100); f.paid_by = q.paid_by || me;
     if (q.title) f.title = q.title; else if (q.kind === 'settlement') f.title = 'Payment';

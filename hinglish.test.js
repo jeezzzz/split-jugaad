@@ -92,3 +92,17 @@ console.log(bad ? bad + ' failures' : 'hinglish: all ' + cases.length + ' cases 
   chk('satkar paid 600 lunch at 5:30 pm', (r) => r.amount === 60000, 'time not ratio');
   console.log('smart input checked');
 }
+
+// nicknames and typo confidence
+{
+  const M4 = [{ id: 'a', name: 'Ajeesh' }, { id: 's', name: 'Satkar', nicks: ['sardarji', 'paaji', 'paji', 'tesu', 'sardar ji'] }, { id: 'p', name: 'Pratyush' }, { id: 'h', name: 'Hamza' }];
+  const q = (t) => B.parseQuick(t, M4, 'a');
+  const ok = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1); } };
+  ok(q('paaji paid 1200 dinner').paid_by === 's', 'nickname payer');
+  ok(q('tesu ne 500 diye hamza ko').paid_by === 's' && q('tesu ne 500 diye hamza ko').to === 'h', 'hinglish nickname');
+  ok(q('sardar ji paid 300 chai').paid_by === 's', 'two-word nickname');
+  ok(q('satkr paid 500 petrol').paid_by === 's' && q('satkr paid 500 petrol').doubts.length === 0, 'clear typo fixed silently');
+  ok(q('prateek paid 500 petrol').doubts.length === 1 && q('prateek paid 500 petrol').doubts[0].candidates[0].name === 'Pratyush', 'unclear typo is asked, not guessed');
+  ok(q('dinner 1200 hotel').doubts.length === 0, 'ordinary words never asked');
+  console.log('nicknames and doubts checked');
+}

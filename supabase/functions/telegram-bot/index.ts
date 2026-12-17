@@ -253,21 +253,53 @@
     return d[a.length][b.length];
   }
   const KNOWN = new Set([].concat(Object.values(CAT_WORDS).join(' ').split(' '), [...STOP], [...H_MARK], Object.keys(H_NUM), Object.keys(H_MULT), [...H_RUPEE], [...H_GIVE], [...H_SPEND], [...H_TOOK], [...H_GOT], [...H_ALL], [...H_DROP], ['paid', 'paying', 'dinner', 'lunch', 'night', 'nights', 'trip', 'taxi', 'hotel', 'ticket', 'saath', 'sath', 'sang', 'people', 'person', 'yesterday', 'today', 'snacks', 'water', 'ham']));
+  function nickMap(members) {
+    const a = {};
+    members.forEach((m) => (m.nicks || []).forEach((n) => { n = String(n).toLowerCase().trim(); if (n) a[n] = m.id; }));
+    return a;
+  }
   function aliasMap(members) {
     const a = {};
     members.forEach((m) => { const n = m.name.toLowerCase().trim(); a[n.replace(/\s+/g, '')] = m.id; const f = n.split(/\s+/)[0]; if (!(f in a)) a[f] = m.id; });
+    const nk = nickMap(members);
+    Object.keys(nk).forEach((n) => { const k = n.replace(/\s+/g, ''); if (!(k in a)) a[k] = nk[n]; });
     return a;
   }
-  // "Satkr", "pratik", "Prat" -> the real member name, when it is clearly that person.
-  function fixNames(text, members) {
-    const al = aliasMap(members), keys = Object.keys(al);
-    return String(text || '').replace(/[A-Za-z]{4,}/g, (w) => {
-      const l = w.toLowerCase();
-      if (al[l] || KNOWN.has(l)) return w;
-      const hit = keys.filter((k) => (k.length >= 5 && l.length >= 5 && lev(l, k) <= 1) || (l.length >= 4 && k.length > l.length && k.startsWith(l)) || (l.length >= 5 && k.length >= 5 && l.slice(0, 4) === k.slice(0, 4)));
-      const ids = [...new Set(hit.map((k) => al[k]))];
-      return ids.length === 1 ? members.find((m) => m.id === ids[0]).name : w;
+  // How sure are we that a typed word is one of the members? 'sure' (fix silently) or 'ask' (let a person confirm).
+  function classify(l, al, keys) {
+    const sure = [], ask = [];
+    keys.forEach((k) => {
+      if (k.length >= 5 && l.length >= 5 && lev(l, k) <= 1) sure.push(k);
+      else if (l.length >= 4 && k.length > l.length && k.startsWith(l)) sure.push(k);
+      else if (l.length >= 5 && k.length >= 5 && (lev(l, k) === 2 || l.slice(0, 4) === k.slice(0, 4))) ask.push(k);
     });
+    const sIds = [...new Set(sure.map((k) => al[k]))], aIds = [...new Set(ask.map((k) => al[k]))];
+    if (sIds.length === 1) return { ids: sIds, level: 'sure' };
+    const all = [...new Set([...sIds, ...aIds])];
+    return all.length ? { ids: all, level: 'ask' } : null;
+  }
+  // Nicknames ("paaji" = Satkar) and clear typos ("Satkr") become the real name. Unclear ones are NOT guessed:
+  // they go into `doubts` so the caller can ask.
+  function fixNames(text, members, doubts) {
+    const al = aliasMap(members), nick = nickMap(members), keys = Object.keys(al);
+    const nameOf = (id) => members.find((m) => m.id === id).name;
+    let t = String(text || '');
+    t = t.replace(/\b([a-z]{3,})\s+(ji|bhai|bhaiya)\b/ig, (m0, a1, b1) => (nick[(a1 + b1).toLowerCase()] ? a1 + b1 : m0));
+    Object.keys(nick).filter((n) => /\s/.test(n)).forEach((n) => { t = t.replace(new RegExp('\\b' + n.replace(/\s+/g, '\\s+') + '\\b', 'ig'), nameOf(nick[n])); });
+    return t.replace(/[A-Za-z]{3,}/g, (w) => {
+      const l = w.toLowerCase();
+      if (nick[l]) return nameOf(nick[l]);
+      if (l.length < 4 || al[l] || KNOWN.has(l)) return w;
+      const c = classify(l, al, keys);
+      if (!c) return w;
+      if (c.level === 'sure') return nameOf(c.ids[0]);
+      if (doubts && !doubts.some((d) => d.word.toLowerCase() === l)) doubts.push({ word: w, ids: c.ids });
+      return w;
+    });
+  }
+  function nameDoubts(text, members) {
+    const d = []; fixNames(text, members, d);
+    return d.map((x) => ({ word: x.word, candidates: x.ids.map((id) => ({ id, name: members.find((m) => m.id === id).name })) }));
   }
   // "Satkar paid 1000 and Hamza paid 500 for petrol" / "Satkar ne 1000 diye aur Hamza ne 500 diye".
   function splitPayers(text, members) {
@@ -436,6 +468,8 @@
   function parseQuick(text, members, me) {
     const P = pre(text, members, me);
     const r = parseCore(P.text, members, me);
+    r.doubts = nameDoubts(String(text || ''), members);
+    if (r.doubts.length) r.notes.push('Not sure who "' + r.doubts[0].word + '" is: ' + r.doubts[0].candidates.map((x) => x.name).join(' or ') + '?');
     if (P.dAgo != null) r.daysAgo = P.dAgo;
     if (P.surcharge > 0 && r.amount > 0) { r.amount = Math.round(r.amount * (1 + P.surcharge / 100)); if (r.parts) r.parts[0].amount = r.amount; r.notes.push('+' + P.surcharge + '% added'); }
     if (r.kind !== 'settlement' && r.amount > 0 && r.among && !r.parts) {
@@ -457,7 +491,7 @@
     return r;
   }
 
-  const api = { sign, live, splitEqual, splitWeighted, computeNet, simplify, impact, stats, parseAmount, parseQuick };
+  const api = { sign, live, splitEqual, splitWeighted, computeNet, simplify, impact, stats, parseAmount, parseQuick, nameDoubts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Balance = api;
 })(this);
 
@@ -505,6 +539,7 @@ I show what I understood, you tap Save, Edit or Cancel. In a group I only read c
 /summary  totals by person, category, day
 /find x   search every entry (title, notes, names, date, amount)
 /who  /today  your balance, today's spending
+/nick satkar paaji, sardarji   add nicknames the bot understands
 /remind   DM everyone who owes
 /budget 50000  budget with 80% warning
 Reply to my message with "actually 1400" or "make it cash" to fix an entry.
@@ -518,7 +553,7 @@ async function ctxFor(tgUser: number) {
   const mine = await db(`members?user_id=eq.${user}&select=id,name,trip_id,trips(name)&order=created_at.desc&limit=1`);
   if (!mine.length) return { user, me: null, trip: null, members: [] as any[] };
   const trip = mine[0].trip_id;
-  const members = (await db(`members?trip_id=eq.${trip}&select=id,name,is_kitty,user_id,upi&order=created_at`)).map((m: any) => ({ ...m, kitty: !!m.is_kitty }));
+  const members = (await db(`members?trip_id=eq.${trip}&select=id,name,is_kitty,user_id,upi,nicknames&order=created_at`)).map((m: any) => ({ ...m, kitty: !!m.is_kitty, nicks: String(m.nicknames || '').split(',').map((x: string) => x.trim().toLowerCase()).filter(Boolean) }));
   return { user, me: mine[0], trip, tripName: mine[0].trips?.name, members };
 }
 const entriesOf = (trip: string) => db(`entries?trip_id=eq.${trip}&deleted_at=is.null&select=id,kind,title,category,amount,paid_by,method,note,entry_date,created_by,created_at,splits(member_id,share)&order=created_at.desc`);
@@ -548,6 +583,18 @@ async function handle(upd: any) {
 
   const im = /^\/items(?:@\w+)?\s*([\s\S]*)$/i.exec(String(msg.text).trim());
   if (im) return startItems(chat, from, c, im[1]);
+  if (/^\/nicks?\b/.test(lower)) {
+    const arg = text.replace(/^\/nicks?(?:@\w+)?\s*/i, '').trim();
+    const real = c.members.filter((m: any) => !m.kitty);
+    if (!arg) return say(chat, 'Nicknames:\n' + real.map((m: any) => `${m.name}: ${m.nicknames || '-'}`).join('\n') + '\n\nAdd one: /nick satkar paaji, sardarji\nClear: /nick satkar -');
+    const w = arg.split(/\s+/)[0].toLowerCase(), rest = arg.slice(arg.indexOf(' ') + 1).trim();
+    const hit = real.filter((m: any) => m.name.toLowerCase().startsWith(w) || m.name.toLowerCase().split(/\s+/)[0] === w);
+    if (hit.length !== 1 || !rest || rest === arg) return say(chat, 'Use: /nick satkar paaji, sardarji   (first the person, then nicknames)');
+    const m = hit[0];
+    const list = rest === '-' ? [] : [...new Set([...(m.nicks || []), ...rest.split(',').map((x: string) => x.trim().toLowerCase()).filter(Boolean)])];
+    await rpc('bot_set_nicknames', { p_user: c.user, p_member: m.id, p_nicks: list.join(', ') });
+    return say(chat, list.length ? `Got it ✅ ${m.name} is also: ${list.join(', ')}` : `Cleared nicknames for ${m.name}`);
+  }
   if (/^\/(who|me)\b/.test(lower)) return showWho(chat, c);
   if (/^\/today\b/.test(lower)) return showToday(chat, c);
   if (/^\/(summary|stats)\b/.test(lower)) return showSummary(chat, c);
@@ -604,6 +651,20 @@ async function handle(upd: any) {
   };
   const one = fixHandles(text);
   if (one === null) return;
+  // A name that is probably a typo but not clearly one person: ask, do not guess.
+  const dbt = B.nameDoubts(one, c.members.filter((m: any) => !m.kitty));
+  if (dbt.length) {
+    const d = dbt[0];
+    const [row] = await db('telegram_pending', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tg_user: from, payload: { ask: true, trip: c.trip, text: String(msg.text), word: d.word, cands: d.candidates.map((x: any) => x.id), chat } }) });
+    const kb = [...d.candidates.map((x: any, i: number) => ({ text: x.name, callback_data: `nm:${row.id}:${i}` })), { text: 'Ignore it', callback_data: `nm:${row.id}:x` }];
+    return say(chat, `Who is “${d.word}”? 🤔`, { reply_markup: { inline_keyboard: rows2(kb) } });
+  }
+  return previewFor(chat, from, c, text, one, msg);
+}
+
+async function previewFor(chat: number, from: number, c: any, text: string, one: string, msg: any) {
+  const B = (globalThis as any).Balance;
+  const fixHandles = (src: string): string | null => src;
   const ents = await entriesOf(c.trip).catch(() => [] as any[]);
   // several entries in one message: "dinner 1200, cab 600" or one per line
   const rawBody = String(msg.text).replace(/@split_jugaad_bot/ig, ' ').replace(/^\s*\/add(?:@\w+)?\s*/i, '').trim();
@@ -915,6 +976,14 @@ async function onButton(q: any) {
   const rows = await pend;
   if (!rows.length) return toast(); // stale or not yours: never overwrite the message
   const p = rows[0].payload, B = (globalThis as any).Balance;
+  if (act === 'nm') {
+    await db(`telegram_pending?id=eq.${id}`, { method: 'DELETE' });
+    const m = arg === 'x' ? null : c.members.find((x: any) => x.id === p.cands[+arg]);
+    const re = new RegExp('\\b' + p.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
+    const body = String(p.text).replace(/@split_jugaad_bot/ig, ' ').replace(/^\s*\/add(?:@\w+)?\s*/i, '').replace(re, m ? m.name : '').trim();
+    await edit(m ? `OK, ${p.word} = ${m.name} ✅` : `OK, ignoring “${p.word}”`);
+    return previewFor(chat, from, c, body, body, { text: body });
+  }
   const people = c.members as any[];
   if (['it', 'as', 'dn', 'cx'].includes(act)) {
     const who = people.filter((m) => !m.kitty);

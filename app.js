@@ -1006,6 +1006,7 @@ function entryForm(e, opts = {}) {
       ${editing ? '' : `<div class="qa"><label>✨ Quick add: type it like a message</label>
         <div class="row"><input id="f-qa" value="${esc(f.qa)}" autocomplete="off" placeholder="Satkar paid 1200 dinner for all" style="margin:0"><button class="s" id="f-qago">Fill</button></div>
         <div class="m" style="margin-top:6px">e.g. “Hamza paid 600 cab for me and Aditya”, “800 petrol by Pratyush except Hamza”, “Aditya gave Satkar 500 cash”. Hinglish works too: “Hamza ne 600 ka cab kiya, Aditya ko chhod ke”, “maine Satkar ko 500 diye”.</div></div>`}
+      ${editing ? '' : '<button class="ghost" id="f-items" type="button" style="margin:0 0 10px">🧾 Split a bill by items (who ate what)</button>'}
       <div class="seg">${['expense', 'refund', 'settlement'].map((k) => `<button data-kind="${k}" class="${f.kind === k ? 'on' : ''}">${KIND_LABEL[k]}</button>`).join('')}</div>
       <p class="m" style="margin:-4px 0 10px">${f.kind === 'expense' ? 'Someone paid for something.'
         : f.kind === 'refund' ? 'Money came back (cancelled ticket, deposit returned). It lowers the cost for the people it belongs to.'
@@ -1092,6 +1093,7 @@ function entryForm(e, opts = {}) {
   }
 
   function bind() {
+    if ($('#f-items', sh)) $('#f-items', sh).onclick = async () => { await closeSheet(); itemsSheet(); };
     if ($('#f-qago', sh)) { $('#f-qago', sh).onclick = quickFill; $('#f-qa', sh).onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); quickFill(); } }; }
     $$('[data-kind]', sh).forEach((b) => { b.onclick = () => { grab(); f.kind = b.dataset.kind; if (f.kind === 'settlement' && (!f.to || f.to === f.paid_by)) f.to = ids.find((i) => i !== f.paid_by); draw(); }; });
     $$('[data-mode]', sh).forEach((b) => { b.onclick = () => { grab(); f.mode = b.dataset.mode; draw(); }; });
@@ -1145,6 +1147,91 @@ function entryForm(e, opts = {}) {
   draw();
   if (opts.qa) { f.qa = opts.qa; quickFill(); }
   if (!editing && !opts.prefill) setTimeout(() => { const a = $('#f-amt', sh); if (a) a.focus(); }, 250);
+}
+
+// ---------- split a bill by items: everyone taps what they ate ----------
+function itemsSheet() {
+  const ppl = people(), ids = ppl.map((m) => m.id), me = meId() || ids[0];
+  const st = { title: '', paid_by: me, extra: '', method: 'upi', date: today(), paste: '', rows: [{ n: '', a: '', c: new Set() }, { n: '', a: '', c: new Set() }, { n: '', a: '', c: new Set() }] };
+  const sh = openSheet(''), el = $('.sheet', sh);
+  const amt = (x) => { const v = Balance.parseAmount(x); return v > 0 ? v : 0; };
+  function calc() {
+    const base = Object.fromEntries(ids.map((i) => [i, 0])); let sum = 0;
+    st.rows.forEach((r) => {
+      const a = amt(r.a); if (!a) return; sum += a;
+      const who = r.c.size ? ids.filter((i) => r.c.has(i)) : ids;
+      Balance.splitEqual(a, who).forEach((x) => { base[x.member_id] += x.share; });
+    });
+    const extra = amt(st.extra), shares = { ...base }, act = ids.filter((i) => base[i] > 0);
+    if (extra && act.length) { const w = Balance.splitWeighted(extra, act, base); if (w) w.forEach((x) => { shares[x.member_id] += x.share; }); }
+    return { sum, extra, total: sum + extra, shares };
+  }
+  function grab() {
+    st.title = $('#i-title', el).value; st.paid_by = $('#i-payer', el).value; st.extra = $('#i-extra', el).value; st.paste = $('#i-paste', el).value;
+    $$('[data-in]', el).forEach((i) => { const [k, f] = i.dataset.in.split(':'); st.rows[+k][f] = i.value; });
+  }
+  function refresh() {
+    grab();
+    const r = calc(), box = $('#i-sum', el);
+    if (!(r.total > 0)) { box.innerHTML = '<span class="m">Add items and prices. Tap names under each item for who had it. Nobody tapped = shared by everyone.</span>'; return r; }
+    box.innerHTML = `<div class="m" style="margin-bottom:4px">Items ${inr(r.sum)}${r.extra ? ` + tax/tip ${inr(r.extra)} (shared in proportion)` : ''} = <b>${inr(r.total)}</b></div>`
+      + ppl.filter((m) => r.shares[m.id] > 0).map((m) => `<div class="row" style="justify-content:space-between"><span>${esc(m.name)}</span><b>${inr(r.shares[m.id])}</b></div>`).join('');
+    return r;
+  }
+  function fromText(t) {
+    const rows = []; let extra = 0, total = 0;
+    String(t || '').replace(/₹/g, ' ').replace(/\b(rs|rupees|inr)\b\.?/gi, ' ').split(/[,;\n]+/).forEach((part) => {
+      const m = /^\s*(.*?)[\s:=\-]*(\d+(?:\.\d+)?)\s*$/.exec(part); if (!m) return;
+      const name = m[1].trim().replace(/\s+/g, ' ');
+      if (/^(tax|taxes|gst|tip|service|service charge|sc|cess|vat|packing|delivery|round ?off)$/i.test(name)) extra += parseFloat(m[2]);
+      else if (/^(total|bill|grand total)$/i.test(name)) total = parseFloat(m[2]);
+      else if (name) rows.push({ n: name.charAt(0).toUpperCase() + name.slice(1), a: m[2], c: new Set() });
+    });
+    const sum = rows.reduce((a, r) => a + parseFloat(r.a), 0);
+    if (total && total > sum + extra) extra = total - sum;
+    return { rows, extra };
+  }
+  function draw() {
+    el.innerHTML = `<h3>🧾 Split a bill by items</h3>
+      <p class="m" style="margin-top:-6px">For a dinner where everyone ate different things. Enter each item, tap who had it. Tax and tip are shared in proportion.</p>
+      <label>What is it</label><input id="i-title" value="${esc(st.title)}" placeholder="Dinner at the dhaba" autocomplete="off">
+      <label>Paid by</label><select id="i-payer">${ppl.map((m) => `<option value="${m.id}" ${m.id === st.paid_by ? 'selected' : ''}>${esc(m.name)}${m.id === me ? ' (you)' : ''}</option>`).join('')}</select>
+      <div class="qa"><label>✨ Paste the bill</label><div class="row"><input id="i-paste" value="${esc(st.paste)}" placeholder="paneer 320, momos 180, 4 chai 120, tax 50" autocomplete="off" style="margin:0"><button class="s" id="i-pgo">Fill</button></div></div>
+      ${st.rows.map((r, i) => `<div class="card" style="padding:10px;margin:0 0 8px">
+        <div class="row" style="gap:8px"><input data-in="${i}:n" value="${esc(r.n)}" placeholder="Item" style="margin:0;flex:2" autocomplete="off"><input data-in="${i}:a" value="${esc(r.a)}" inputmode="decimal" placeholder="₹" style="margin:0;flex:1" autocomplete="off"><button class="ghost" data-rm="${i}" style="width:auto;padding:0 12px;margin:0" aria-label="Remove item">✕</button></div>
+        <div class="chips" style="flex-wrap:wrap;margin:8px 0 0">${ppl.map((m) => `<button type="button" class="chip ${r.c.has(m.id) ? 'on' : ''}" data-cl="${i}:${m.id}">${esc(m.name.split(' ')[0])}</button>`).join('')}</div>
+        ${r.c.size ? '' : '<div class="m" style="margin-top:4px">Nobody tapped: shared by everyone</div>'}</div>`).join('')}
+      <button class="ghost" id="i-add" type="button">+ Add item</button>
+      <label>Tax / tip / service charge (total ₹, optional)</label><input id="i-extra" value="${esc(st.extra)}" inputmode="decimal" placeholder="0" autocomplete="off">
+      <div class="card" id="i-sum" style="margin-top:10px"></div>
+      <div class="err" id="i-err"></div>
+      <button class="p" id="i-save">Save</button><button class="ghost" id="i-cancel">Cancel</button>`;
+    $$('[data-in], #i-extra', el).forEach((i) => { i.oninput = refresh; });
+    $$('[data-cl]', el).forEach((b) => { b.onclick = () => { grab(); const [k, id] = b.dataset.cl.split(':'), c = st.rows[+k].c; if (c.has(id)) c.delete(id); else c.add(id); draw(); }; });
+    $$('[data-rm]', el).forEach((b) => { b.onclick = () => { grab(); st.rows.splice(+b.dataset.rm, 1); if (!st.rows.length) st.rows.push({ n: '', a: '', c: new Set() }); draw(); }; });
+    $('#i-add', el).onclick = () => { grab(); st.rows.push({ n: '', a: '', c: new Set() }); draw(); const l = $$('[data-in$=":n"]', el).pop(); if (l) l.focus(); };
+    $('#i-pgo', el).onclick = () => { grab(); const f = fromText(st.paste); if (!f.rows.length) return toast('Try: paneer 320, momos 180, tax 50', true); st.rows = f.rows; if (f.extra) st.extra = String(Math.round(f.extra * 100) / 100); st.paste = ''; draw(); };
+    $('#i-cancel', el).onclick = () => closeSheet();
+    $('#i-save', el).onclick = save;
+    refresh();
+  }
+  async function save() {
+    const r = refresh(), er = $('#i-err', el);
+    if (!(r.total > 0)) { er.textContent = 'Add at least one item with a price'; return; }
+    if (!st.title.trim()) { er.textContent = 'Add a description'; $('#i-title', el).focus(); return; }
+    const splits = ids.filter((i) => r.shares[i] > 0).map((i) => ({ member_id: i, share: r.shares[i] }));
+    const tot = splits.reduce((a, x) => a + x.share, 0);
+    if (tot !== r.total) { er.textContent = 'Shares do not add up, check the prices'; return; }
+    $('#i-save', el).disabled = true;
+    const note = 'Split by items: ' + st.rows.filter((x) => amt(x.a)).map((x) => `${x.n || 'item'} ${x.a}`).join(', ') + (r.extra ? `, tax/tip ${st.extra}` : '');
+    const args = { p_trip: S.trip.id, p_kind: 'expense', p_title: st.title.trim(), p_category: 'food', p_amount: r.total, p_paid_by: st.paid_by, p_method: st.method, p_note: note.slice(0, 500), p_date: st.date, p_splits: splits, p_id: null, p_new_id: uuid() };
+    enqueue({ op: 'save', trip: S.trip.id, title: args.p_title, args });
+    await closeSheet();
+    renderTrip(true);
+    toast(navigator.onLine ? 'Saved' : 'Saved on this phone. Will sync when you have signal.');
+    flush();
+  }
+  draw();
 }
 
 // ---------- keep in sync ----------

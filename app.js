@@ -3,7 +3,7 @@
 // Reads come from Supabase (and a saved copy on the phone). Every change goes into a
 // queue on the phone first and is sent when there is network, so nothing is lost in the mountains.
 
-const APP_VERSION = '2.5';
+const APP_VERSION = '2.2.0';
 const PROJECT_REF = new URL(CONFIG.SUPABASE_URL).hostname.split('.')[0];
 const AUTH_KEY = `sb-${PROJECT_REF}-auth-token`;
 

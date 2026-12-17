@@ -47,7 +47,7 @@ console.log(bad ? bad + ' failures' : 'hinglish: all ' + cases.length + ' cases 
    ['hamza 300 chai', 'Aj', { paid_by: 'Ha', amount: 30000 }],
    ['day 3 dinner 1200 Satkar paid', 'Aj', { amount: 120000, paid_by: 'Sa' }],
    ['Satkr paid 800 for Hamz', 'Aj', { paid_by: 'Sa', among: 'Ha' }],
-   ['Pratik paid 400 chai', 'Aj', { paid_by: 'Pr', category: 'food' }],
+   ['Pratyus paid 400 chai', 'Aj', { paid_by: 'Pr', category: 'food' }],
    ['Satkar paid 1200 for dinner yesterday', 'Aj', { daysAgo: 1, title: 'Dinner' }],
    ['kal ka khana 900 Hamza ne diya', 'Aj', { daysAgo: 1, paid_by: 'Ha', category: 'food' }],
    ['Satkar ne 4 log ke liye 2000 ka khana liya', 'Aj', { amount: 200000, paid_by: 'Sa' }],

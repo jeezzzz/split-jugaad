@@ -134,9 +134,9 @@
   const H_BINA = new Set('bina alawa ilawa siwa sivay bagair'.split(' '));
   const H_AND = new Set('aur and & ya tatha'.split(' '));
   const H_DROP = new Set('ne ko se ke ki ka kar karke kiya kiye kya hai hain tha thi the ho hua hui hue to toh bhi hi mein pe par ye yeh wo woh ek kuch bas sirf total kul rupaye rupay rupaiye rupiye rupya rupees rupee rs inr ka wapas vapas udhaar udhar udhari loan back hum log paise paisa chhod chhodke chhodkar chod chodke chodkar nahi nai mat do diya dia'.split(' '));
-  const H_MY = { maine: 'ne', mene: 'ne', humne: 'ne', mujhe: 'ko', mujhko: 'ko', mereko: 'ko', mujhse: 'se' };
+  const H_MY = { maine: 'ne', mene: 'ne', humne: 'ne', mujhe: 'ko', mujhko: 'ko', mereko: 'ko', meko: 'ko', mko: 'ko', mujko: 'ko', muje: 'ko', mujhse: 'se' };
   function hinglish(raw, members, me) {
-    let toks = String(raw || '').toLowerCase().replace(/(\d),(?=\d)/g, '$1').replace(/[₹]/g, ' ').replace(/[,;!?()"“”]/g, ' ').split(/\s+/).map((w) => w.replace(/\.$/, '')).filter(Boolean);
+    let toks = String(raw || '').toLowerCase().replace(/(\d),(?=\d)/g, '$1').replace(/(\d)(rs|rupees|rupee|rupaye|inr)(?![a-z])/g, '$1 $2').replace(/[₹]/g, ' ').replace(/[,;!?()"“”]/g, ' ').split(/\s+/).map((w) => w.replace(/\.$/, '')).filter(Boolean);
     if (!toks.some((w) => H_MARK.has(w))) return null;
     // 1. "2.5k" and number words -> digits ("dedh hazaar" -> 1500, "paanch sau pachas" -> 550).
     toks = toks.map((w) => { const k = /^(\d+(?:\.\d+)?)k$/.exec(w); return k ? String(Math.round(parseFloat(k[1]) * 1000)) : w; });
@@ -433,7 +433,7 @@ Type an expense like a message (English or Hinglish):
 • maine Satkar ko 500 diye
 • dedh hazaar hotel Pratyush ne diye
 
-I show what I understood, you tap Save. In a group chat, start with /add.
+I show what I understood, you tap Save, Edit or Cancel. In a group I only read commands and @mentions: start with /add, or @split_jugaad_bot ...
 /balance  who owes whom
 /list     last 5 entries
 /undo     delete the last entry you added
@@ -441,6 +441,7 @@ I show what I understood, you tap Save. In a group chat, start with /add.
 /backup   send me a CSV of the whole trip now
 /notify on|off   pings when an entry involves you (default on)
 /daily on|off    a short summary every night at 9 pm (default off)
+/app      open the app
 /help     this message`;
 
 async function ctxFor(tgUser: number) {
@@ -472,6 +473,7 @@ async function handle(upd: any) {
     const c = await ctxFor(from);
     return say(chat, `Connected ✅ You are in "${c?.tripName || 'no trip yet'}".\nI will message you when an entry involves you (/notify off to stop). Want a short summary every night? Send /daily on.\n\n${HELP}`);
   }
+  if (group && !mentioned && !text.startsWith('/')) return; // in groups only commands, @mentions and replies are read
   const c = await ctxFor(from);
   if (!c) return say(chat, 'I do not know you yet. In the app go to People → Connect Telegram, then send me the 6-digit code.');
   if (!c.trip || !c.me) return say(chat, 'Join a trip in the app first.');
@@ -505,36 +507,56 @@ async function handle(upd: any) {
     await rpc('bot_delete_entry', { p_user: c.user, p_id: es[0].id });
     return say(chat, `Deleted: ${es[0].title} ${inr(es[0].amount)}. You can restore it from the app (Deleted).`);
   }
-  if (group) { if (!mentioned && !/^\/add\b/i.test(text)) return; text = text.replace(/^\/add\b\s*/i, ''); }
-  else text = text.replace(/^\/add\b\s*/i, '');
+  text = text.replace(/^\/add\b\s*/i, '');
+  if (/^\/app\b/.test(lower) || (!text && group && mentioned)) return say(chat, `Open the app to see everything, edit entries or settle up with UPI 📱\nOr just tell me an expense: Satkar paid 1200 dinner`, { reply_markup: { inline_keyboard: [[{ text: '📱 Open Split Jugaad', url: APP }]] } });
   if (!text) return say(chat, 'Write the expense after /add, e.g. /add Satkar paid 1200 dinner');
   if (text.startsWith('/')) return say(chat, HELP);
 
+  // @handles: map to a member by name, otherwise ask (telegram usernames are not stored)
+  const handles = text.match(/@\w+/g) || [];
+  for (const h of handles) {
+    const w = h.slice(1).toLowerCase(), hit = c.members.filter((m: any) => !m.kitty && (m.name.toLowerCase().replace(/\s+/g, '').startsWith(w) || w.startsWith(m.name.toLowerCase().split(/\s+/)[0])));
+    if (hit.length !== 1) return say(chat, `I do not know who ${h} is 🤔 Use their name as in the app (${c.members.filter((m: any) => !m.kitty).map((m: any) => m.name).join(', ')}).`);
+    text = text.split(h).join(hit[0].name);
+  }
+
   const B = (globalThis as any).Balance;
   const p = B.parseQuick(text, c.members, c.me.id);
-  if (!(p.amount > 0)) return say(chat, 'I could not find an amount 🤔\nTry: Satkar paid 1200 dinner  /  Hamza ne 600 ka cab kiya');
-  const nm = (id: string) => (id === c.me.id ? 'You' : c.members.find((x: any) => x.id === id)?.name || '?');
-  let title = p.title, splits: any[] = [], line: string, pts: any[] = p.parts || [{ paid_by: p.paid_by, amount: p.amount }];
+  if (!(p.amount > 0)) return say(chat, 'I could not find an amount 🤔\nTry: Satkar paid 1200 dinner  /  Hamza ne 600 ka cab kiya  /  maine Pratyush ko 500 diye');
+  let title = p.title, splits: any[] = [], pts: any[] = p.parts || [{ paid_by: p.paid_by, amount: p.amount }];
   if (p.kind === 'settlement') {
     if (!p.to) return say(chat, 'Who got the money? Try: maine Satkar ko 500 diye');
-    splits = [{ member_id: p.to, share: p.amount }];
     title = 'Payment';
     pts = p.parts || [{ paid_by: p.paid_by, to: p.to, amount: p.amount }];
     pts.forEach((x: any) => { x.splits = [{ member_id: x.to, share: x.amount }]; });
-    line = pts.map((x: any) => `💸 ${nm(x.paid_by)} paid ${nm(x.to)} ${inr(x.amount)}${p.method ? ' (' + p.method + ')' : ''}`).join('\n');
   } else {
     pts.forEach((x: any) => { x.splits = B.splitEqual(x.amount, p.among); });
     title = title || (p.category !== 'other' ? p.category[0].toUpperCase() + p.category.slice(1) : p.kind === 'refund' ? 'Refund' : 'Expense');
-    const names = p.among.length === c.members.length ? 'everyone' : p.among.map(nm).join(', ');
-    const tot = pts.reduce((a: number, x: any) => a + x.amount, 0);
-    line = `${CAT_EMOJI[p.category] || '🧾'} ${title}\n${pts.map((x: any) => `${p.kind === 'refund' ? '↩️ Refund ' : ''}${inr(x.amount)} ${p.kind === 'refund' ? 'received by' : 'paid by'} ${nm(x.paid_by)}`).join('\n')}${p.method ? ' (' + p.method + ')' : ''}\nSplit equally: ${names} (${inr(Math.floor(tot / p.among.length))} each)${p.daysAgo ? '\nDate: ' + p.daysAgo + ' day(s) ago' : ''}`;
   }
   const dt = p.daysAgo ? new Date(Date.now() - p.daysAgo * 864e5 + 19800000).toISOString().slice(0, 10) : null;
   const items = pts.map((x: any) => ({ kind: p.kind, title, category: p.category, amount: x.amount, paid_by: x.paid_by, method: p.method || 'upi', splits: x.splits, date: dt, new_id: crypto.randomUUID() }));
-  const payload = { trip: c.trip, items, chat };
+  const payload: any = { trip: c.trip, items, chat, kind: p.kind, category: p.category, mshow: !!p.method, daysAgo: p.daysAgo || 0 };
+  // duplicate guard: same amount, payer and title saved in the last 10 minutes
+  let warn = '';
+  try {
+    const recent = (await entriesOf(c.trip)).find((e: any) => e.amount === items[0].amount && e.paid_by === items[0].paid_by && e.title === items[0].title && Date.now() - new Date(e.created_at).getTime() < 600000);
+    if (recent) warn = '\n\n⚠️ Looks the same as one saved a few minutes ago. Cancel if it is a repeat.';
+  } catch (_) { /* ignore */ }
   const [row] = await db('telegram_pending', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ tg_user: from, payload }) });
-  return say(chat, `${line}\n\nSave this?`, { reply_markup: { inline_keyboard: [[{ text: '✅ Save', callback_data: 'ok:' + row.id }, { text: '❌ Cancel', callback_data: 'no:' + row.id }]] } });
+  return say(chat, `${previewText(c, payload)}${warn}\n\nSave this?`, { reply_markup: mainKb(row.id) });
 }
+
+const APP = 'https://jeezzzz.github.io/split-jugaad/';
+const nmOf = (c: any) => (id: string) => (id === c.me.id ? 'You' : c.members.find((x: any) => x.id === id)?.name || '?');
+function previewText(c: any, p: any) {
+  const nm = nmOf(c), it = p.items, one = it[0], meth = p.mshow ? ` (${one.method})` : '';
+  if (p.kind === 'settlement') return it.map((x: any) => `💸 ${nm(x.paid_by)} paid ${nm(x.splits[0].member_id)} ${inr(x.amount)}${meth}`).join('\n');
+  const ids = one.splits.map((s: any) => s.member_id), tot = it.reduce((a: number, x: any) => a + x.amount, 0);
+  const names = ids.length === c.members.filter((m: any) => !m.kitty).length ? 'everyone' : ids.map(nm).join(', ');
+  return `${CAT_EMOJI[p.category] || '🧾'} ${one.title}\n${it.map((x: any) => `${p.kind === 'refund' ? '↩️ Refund ' : ''}${inr(x.amount)} ${p.kind === 'refund' ? 'received by' : 'paid by'} ${nm(x.paid_by)}`).join('\n')}${meth}\nSplit equally: ${names} (${inr(Math.floor(tot / ids.length))} each)${p.daysAgo ? '\nDate: ' + p.daysAgo + ' day(s) ago' : ''}`;
+}
+const mainKb = (id: string) => ({ inline_keyboard: [[{ text: '✅ Save', callback_data: 'ok:' + id }, { text: '✏️ Edit', callback_data: 'ed:' + id }, { text: '❌ Cancel', callback_data: 'no:' + id }], [{ text: '📱 Open app', url: APP }]] });
+const rows2 = (btns: any[]) => { const r: any[] = []; for (let i = 0; i < btns.length; i += 2) r.push(btns.slice(i, i + 2)); return r; };
 
 async function showBalance(chat: number, c: any) {
   const es = await entriesOf(c.trip), B = (globalThis as any).Balance;
@@ -545,26 +567,59 @@ async function showBalance(chat: number, c: any) {
 }
 
 async function onButton(q: any) {
-  const [act, id] = String(q.data || '').split(':'), from = q.from.id, chat = q.message?.chat?.id;
-  await tg('answerCallbackQuery', { callback_query_id: q.id });
+  const [act, id, arg] = String(q.data || '').split(':'), from = q.from.id, chat = q.message?.chat?.id;
+  const toast = (text = '') => tg('answerCallbackQuery', { callback_query_id: q.id, ...(text ? { text } : {}) });
   const edit = (text: string, extra: any = {}) => tg('editMessageText', { chat_id: chat, message_id: q.message.message_id, text, ...extra });
   const c = await ctxFor(from);
-  if (!c) return;
+  if (!c) return toast();
   if (act === 'undo') {
+    await toast();
     await rpc('bot_delete_entry', { p_user: c.user, p_id: id });
     return edit('↩️ Deleted. You can restore it from the app (Deleted).');
   }
   const rows = await db(`telegram_pending?id=eq.${id}&tg_user=eq.${from}&select=payload`);
-  if (!rows.length) return edit('This one was already handled.');
+  if (!rows.length) return toast('Already done, or this is not your entry.'); // never overwrite the message
+  const p = rows[0].payload, B = (globalThis as any).Balance;
+  const people = c.members as any[];
+  const keep = async (text?: string, kb?: any) => { await db(`telegram_pending?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ payload: p }) }); return edit(text ?? `${previewText(c, p)}\n\nSave this?`, { reply_markup: kb ?? mainKb(id) }); };
+  const expense = p.kind !== 'settlement';
+
+  if (act === 'ed') {
+    await toast();
+    const btns: any[] = [];
+    if (p.items.length === 1) btns.push({ text: '👤 Payer', callback_data: 'pp:' + id });
+    if (expense) btns.push({ text: '👥 Split between', callback_data: 'ps:' + id });
+    btns.push({ text: '💳 Method', callback_data: 'pm:' + id });
+    return edit(`${previewText(c, p)}\n\nWhat do you want to change?\n(Title or amount: Cancel and send it again.)`, { reply_markup: { inline_keyboard: [...rows2(btns), [{ text: '⬅️ Back', callback_data: 'bk:' + id }]] } });
+  }
+  if (act === 'bk') { await toast(); return keep(); }
+  if (act === 'pp') { await toast(); return edit('Who paid?', { reply_markup: { inline_keyboard: [...rows2(people.map((m, i) => ({ text: (m.kitty ? '💰 ' : '') + (m.id === c.me.id ? 'Me' : m.name), callback_data: `sp:${id}:${i}` }))), [{ text: '⬅️ Back', callback_data: 'ed:' + id }]] } }); }
+  if (act === 'sp') { await toast(); p.items.forEach((x: any) => { x.paid_by = people[+arg].id; }); return keep(); }
+  if (act === 'pm') { await toast(); return edit('How was it paid?', { reply_markup: { inline_keyboard: [[{ text: '💵 Cash', callback_data: `sm:${id}:cash` }, { text: '📲 UPI', callback_data: `sm:${id}:upi` }, { text: '💳 Card', callback_data: `sm:${id}:card` }], [{ text: '⬅️ Back', callback_data: 'ed:' + id }]] } }); }
+  if (act === 'sm') { await toast(); p.items.forEach((x: any) => { x.method = arg; }); p.mshow = true; return keep(); }
+  if (act === 'ps' || act === 'st') {
+    const who = people.filter((m) => !m.kitty);
+    if (act === 'st') {
+      const mid = who[+arg].id, cur = p.items[0].splits.map((s: any) => s.member_id), next = cur.includes(mid) ? cur.filter((x: string) => x !== mid) : [...cur, mid];
+      if (!next.length) return toast('At least one person must share it.');
+      p.items.forEach((x: any) => { x.splits = B.splitEqual(x.amount, next); });
+      await db(`telegram_pending?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ payload: p }) });
+    }
+    await toast();
+    const cur = p.items[0].splits.map((s: any) => s.member_id);
+    return edit(`Tap to include or leave out. Split equally between ${cur.length}:`, { reply_markup: { inline_keyboard: [...rows2(who.map((m, i) => ({ text: (cur.includes(m.id) ? '✅ ' : '⬜ ') + (m.id === c.me.id ? 'Me' : m.name), callback_data: `st:${id}:${i}` }))), [{ text: '✔️ Done', callback_data: 'bk:' + id }]] } });
+  }
+  // ok / no
+  if (act !== 'ok' && act !== 'no') return toast();
+  await toast();
   await db(`telegram_pending?id=eq.${id}`, { method: 'DELETE' });
   if (act === 'no') return edit('Cancelled.');
-  const p = rows[0].payload;
   try {
     let eid = '';
     for (const it of p.items) eid = await rpc('bot_save_entry', { p_user: c.user, p_trip: p.trip, p_kind: it.kind, p_title: it.title, p_category: it.category, p_amount: it.amount, p_paid_by: it.paid_by, p_method: it.method, p_note: 'via Telegram', p_date: it.date || null, p_splits: it.splits, p_new_id: it.new_id });
-    const es = await entriesOf(c.trip), v = (((globalThis as any).Balance.computeNet(es))[c.me.id]) || 0;
+    const es = await entriesOf(c.trip), v = ((B.computeNet(es))[c.me.id]) || 0;
     const one = p.items.length === 1;
-    return edit(`Saved ✅  ${one ? p.items[0].title + ' ' + inr(p.items[0].amount) : p.items.length + ' payments'}\nYour balance: ${v > 0 ? 'you get ' + inr(v) : v < 0 ? 'you owe ' + inr(-v) : 'settled'}${one ? '' : '\n(/undo removes the last one)'}`, one ? { reply_markup: { inline_keyboard: [[{ text: '↩️ Undo', callback_data: 'undo:' + eid }]] } } : {});
+    return edit(`Saved ✅  ${one ? p.items[0].title + ' ' + inr(p.items[0].amount) : p.items.length + ' payments'}\nYour balance: ${v > 0 ? 'you get ' + inr(v) : v < 0 ? 'you owe ' + inr(-v) : 'settled'}${one ? '' : '\n(/undo removes the last one)'}`, { reply_markup: { inline_keyboard: [...(one ? [[{ text: '↩️ Undo', callback_data: 'undo:' + eid }]] : []), [{ text: '📱 Open app', url: APP }]] } });
   } catch (e) { return edit('Could not save: ' + String((e as Error).message).slice(0, 200)); }
 }
 

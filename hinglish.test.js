@@ -66,3 +66,13 @@ console.log(bad ? bad + ' failures' : 'hinglish: all ' + cases.length + ' cases 
   K('maine kitty mein 1000 jama kiye', 'Aj', { kind: 'settlement', paid_by: 'Aj', to: 'Ki' });
   K('Hamza paid 600 cab', 'Aj', { paid_by: 'Ha', among: 'Aj,Sa,Pr,Ad,Ha' });
   console.log('kitty cases checked'); }
+
+// regression: failures seen in the Telegram group ("21rs" glued, "meko" = to me)
+{
+  const M2 = [{ id: 'a', name: 'Ajeesh' }, { id: 's', name: 'Satkar' }, { id: 'p', name: 'Pratyush' }];
+  const a = B.parseQuick('satkar ne pratyush ko 21rs diye', M2, 'a');
+  const b = B.parseQuick('satkar ne meko 100rs diye', M2, 'a');
+  if (a.amount !== 2100 || a.kind !== 'settlement' || a.to !== 'p') { console.error('FAIL 21rs', a); process.exit(1); }
+  if (b.kind !== 'settlement' || b.to !== 'a' || b.paid_by !== 's') { console.error('FAIL meko', b); process.exit(1); }
+  console.log('group regressions checked');
+}

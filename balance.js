@@ -132,9 +132,9 @@
   const H_BINA = new Set('bina alawa ilawa siwa sivay bagair'.split(' '));
   const H_AND = new Set('aur and & ya tatha'.split(' '));
   const H_DROP = new Set('ne ko se ke ki ka kar karke kiya kiye kya hai hain tha thi the ho hua hui hue to toh bhi hi mein pe par ye yeh wo woh ek kuch bas sirf total kul rupaye rupay rupaiye rupiye rupya rupees rupee rs inr ka wapas vapas udhaar udhar udhari loan back hum log paise paisa chhod chhodke chhodkar chod chodke chodkar nahi nai mat do diya dia'.split(' '));
-  const H_MY = { maine: 'ne', mene: 'ne', humne: 'ne', mujhe: 'ko', mujhko: 'ko', mereko: 'ko', mujhse: 'se' };
+  const H_MY = { maine: 'ne', mene: 'ne', humne: 'ne', mujhe: 'ko', mujhko: 'ko', mereko: 'ko', meko: 'ko', mko: 'ko', mujko: 'ko', muje: 'ko', mujhse: 'se' };
   function hinglish(raw, members, me) {
-    let toks = String(raw || '').toLowerCase().replace(/(\d),(?=\d)/g, '$1').replace(/[₹]/g, ' ').replace(/[,;!?()"“”]/g, ' ').split(/\s+/).map((w) => w.replace(/\.$/, '')).filter(Boolean);
+    let toks = String(raw || '').toLowerCase().replace(/(\d),(?=\d)/g, '$1').replace(/(\d)(rs|rupees|rupee|rupaye|inr)(?![a-z])/g, '$1 $2').replace(/[₹]/g, ' ').replace(/[,;!?()"“”]/g, ' ').split(/\s+/).map((w) => w.replace(/\.$/, '')).filter(Boolean);
     if (!toks.some((w) => H_MARK.has(w))) return null;
     // 1. "2.5k" and number words -> digits ("dedh hazaar" -> 1500, "paanch sau pachas" -> 550).
     toks = toks.map((w) => { const k = /^(\d+(?:\.\d+)?)k$/.exec(w); return k ? String(Math.round(parseFloat(k[1]) * 1000)) : w; });

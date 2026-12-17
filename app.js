@@ -588,13 +588,27 @@ function renderTrip(force) {
 
 // ----- Expenses tab -----
 function expensesTab(ents, me) {
-  return `<input id="q" type="search" placeholder="Search expenses" value="${esc(S.q)}" style="margin-top:0">
+  return `<input id="q" type="search" placeholder="Search title, notes, people, date, amount…" value="${esc(S.q)}" style="margin-top:0">
     <div id="elist">${expenseList(ents, me)}</div>`;
 }
 function expenseList(ents, me) {
   const q = S.q.trim().toLowerCase();
-  const match = (e) => !q || [e.title, e.note, nm(e.paid_by), CAT[e.category] && CAT[e.category].l, String(e.amount / 100)]
-    .some((s) => String(s || '').toLowerCase().includes(q));
+  // Every word typed must appear somewhere in the entry: title, note, category, kind, payer, everyone in the split,
+  // payment method, who added it, the date (as 2026-12-16, "16 dec", "december") and the amount ("1200", "1,200", "₹1,200").
+  const toks = q.split(/\s+/).filter(Boolean);
+  const MON = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  const hay = (e) => {
+    const d = e.entry_date ? new Date(e.entry_date + 'T00:00:00') : null;
+    const dtxt = d && !isNaN(d) ? [e.entry_date, d.getDate() + ' ' + MON[d.getMonth()], MON[d.getMonth()], MON[d.getMonth()].slice(0, 3), String(d.getDate()), d.toLocaleDateString('en-IN', { weekday: 'long' })] : [e.entry_date];
+    const amt = (e.amount || 0) / 100;
+    const kindTxt = e.kind === 'settlement' ? 'payment settlement paid settled' : e.kind === 'refund' ? 'refund refunded got back' : 'expense split';
+    const creator = e.created_by ? nameOfUser(e.created_by) : '';
+    return [e.title, e.note, e.method, CAT[e.category] && CAT[e.category].l, e.category, kindTxt, nm(e.paid_by), creator,
+      e.splits ? e.splits.map((s) => nmObj(s.member_id)).join(' ') : '', ...dtxt, String(amt), amt.toLocaleString('en-IN'), '₹' + amt.toLocaleString('en-IN'),
+      e.pending ? 'pending unsynced' : '', e.deleted_at ? 'deleted' : '']
+      .filter((x) => x != null).join(' ').toLowerCase();
+  };
+  const match = (e) => { if (!toks.length) return true; const h = hay(e); return toks.every((t) => h.includes(t)); };
   const liveE = ents.filter((e) => !e.deleted_at && match(e));
   const dead = ents.filter((e) => e.deleted_at && match(e));
   if (!ents.length) return '<div class="card"><h3>No expenses yet</h3><p class="m">Tap <b>+ Add a split</b> below. You can even type it like a message: <i>“Satkar paid 1200 dinner for all”</i>.</p></div>';

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-2.2.1-6a4de0">
+  <img alt="version" src="https://img.shields.io/badge/version-2.2.2-6a4de0">
   <img alt="license" src="https://img.shields.io/badge/license-MIT-blue">
   <img alt="cost" src="https://img.shields.io/badge/cost-%E2%82%B90-brightgreen">
   <img alt="no build step" src="https://img.shields.io/badge/build-none-lightgrey">

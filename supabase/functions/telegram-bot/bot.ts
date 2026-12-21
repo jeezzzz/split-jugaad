@@ -18,7 +18,7 @@ async function tg(method: string, body: any) {
   const j = await r.json(); if (!j.ok) console.error('telegram error', method, JSON.stringify(j).slice(0, 300)); return j;
 }
 const say = (chat: number, text: string, extra: any = {}) => tg('sendMessage', { chat_id: chat, text, ...extra });
-const inr = (p: number) => (p < 0 ? '-' : '') + '₹' + (Math.abs(p) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const inr = (p: number) => (p < 0 ? '-' : '') + '₹' + (Math.abs(p) / 100).toLocaleString('en-IN', { minimumFractionDigits: Math.abs(p) % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const CAT_EMOJI: any = { food: '🍜', travel: '🚕', stay: '🏨', fuel: '⛽', activity: '🏔️', drinks: '🍺', shopping: '🛍️', other: '🧾' };
 
 const HELP = `Split Jugaad bot 🏔️
@@ -392,7 +392,8 @@ function previewText(c: any, p: any) {
   const sh = one.splits.map((s: any) => s.share), even = Math.max(...sh) - Math.min(...sh) <= 1;
   const names = ids.length === c.members.filter((m: any) => !m.kitty).length ? 'everyone' : ids.map(nm).join(', ');
   const splitLine = even ? `Split equally: ${names} (${inr(Math.floor(tot / ids.length))} each)` : 'Split: ' + one.splits.map((s: any) => `${nm(s.member_id)} ${inr(s.share)}`).join(', ');
-  return `${CAT_EMOJI[p.category] || '🧾'} ${one.title}\n${it.map((x: any) => `${p.kind === 'refund' ? '↩️ Refund ' : ''}${inr(x.amount)} ${p.kind === 'refund' ? 'received by' : 'paid by'} ${nm(x.paid_by)}`).join('\n')}${meth}\n${splitLine}${p.daysAgo ? '\nDate: ' + p.daysAgo + ' day(s) ago' : ''}`;
+  const solo = ids.length === 1 && c.members.filter((m: any) => !m.kitty).length > 1 && p.kind !== 'settlement' ? '\n⚠️ Only one person shares this. Tap Edit → Split → 👥 Everyone to include all.' : '';
+  return `${CAT_EMOJI[p.category] || '🧾'} ${one.title}\n${it.map((x: any) => `${p.kind === 'refund' ? '↩️ Refund ' : ''}${inr(x.amount)} ${p.kind === 'refund' ? 'received by' : 'paid by'} ${nm(x.paid_by)}`).join('\n')}${meth}\n${splitLine}${solo}${p.daysAgo ? '\nDate: ' + p.daysAgo + ' day(s) ago' : ''}`;
 }
 // ---------- /items: split one bill by what each person ate ----------
 const rows3 = (btns: any[]) => { const r: any[] = []; for (let i = 0; i < btns.length; i += 3) r.push(btns.slice(i, i + 3)); return r; };
@@ -542,8 +543,12 @@ async function onButton(q: any) {
   if (act === 'sp') { await toast(); p.items.forEach((x: any) => { x.paid_by = people[+arg].id; }); return keep(); }
   if (act === 'pm') { await toast(); return edit('How was it paid?', { reply_markup: { inline_keyboard: [[{ text: '💵 Cash', callback_data: `sm:${id}:cash` }, { text: '📲 UPI', callback_data: `sm:${id}:upi` }, { text: '💳 Card', callback_data: `sm:${id}:card` }], [{ text: '⬅️ Back', callback_data: 'ed:' + id }]] } }); }
   if (act === 'sm') { await toast(); p.items.forEach((x: any) => { x.method = arg; }); p.mshow = true; return keep(); }
-  if (act === 'ps' || act === 'st') {
+  if (act === 'ps' || act === 'st' || act === 'sa') {
     const who = people.filter((m) => !m.kitty);
+    if (act === 'sa') {
+      p.items.forEach((x: any) => { x.splits = B.splitEqual(x.amount, who.map((m: any) => m.id)); });
+      await db(`telegram_pending?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify({ payload: p }) });
+    }
     if (act === 'st') {
       const mid = who[+arg].id, cur = p.items[0].splits.map((s: any) => s.member_id), next = cur.includes(mid) ? cur.filter((x: string) => x !== mid) : [...cur, mid];
       if (!next.length) return toast('At least one person must share it.');
@@ -552,7 +557,7 @@ async function onButton(q: any) {
     }
     await toast();
     const cur = p.items[0].splits.map((s: any) => s.member_id);
-    return edit(`Tap to include or leave out. Split equally between ${cur.length}:`, { reply_markup: { inline_keyboard: [...rows2(who.map((m, i) => ({ text: (cur.includes(m.id) ? '✅ ' : '⬜ ') + (m.id === c.me.id ? 'Me' : m.name), callback_data: `st:${id}:${i}` }))), [{ text: '✔️ Done', callback_data: 'bk:' + id }]] } });
+    return edit(`Tap a name to include or leave out (✅ = shares it). Split equally between ${cur.length}:`, { reply_markup: { inline_keyboard: [...rows2(who.map((m, i) => ({ text: (cur.includes(m.id) ? '✅ ' : '⬜ ') + (m.id === c.me.id ? 'Me' : m.name), callback_data: `st:${id}:${i}` }))), [{ text: '👥 Everyone', callback_data: 'sa:' + id }, { text: '✔️ Done', callback_data: 'bk:' + id }]] } });
   }
   // ok / no
   if (act !== 'ok' && act !== 'no') { await restore(); return toast(); }

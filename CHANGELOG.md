@@ -2,6 +2,12 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com). Versions follow [SemVer](https://semver.org): the major number changes when the database or bot needs a manual step that breaks older setups.
 
+## [2.2.2] - 2026-12-21
+### Fixed
+- Bot: amounts with paise showed as `₹4,026.4`; now `₹4,026.40`.
+### Added
+- Bot: Edit → Split has a **👥 Everyone** button and a clearer hint. A preview where only one person shares it shows a warning.
+
 ## [2.2.1] - 2026-12-17
 ### Fixed
 - Bot: replying `600 was paid, 120 each` to a preview created two junk entries. Replies now understand "N was paid", "N each / per head" and "total N". A reply that is not understood gets a hint, never a new entry. Several-entries mode needs a title on every part.
